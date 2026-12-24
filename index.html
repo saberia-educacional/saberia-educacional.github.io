@@ -352,7 +352,7 @@ function showAppSection(section){
 function showAdminPanel(){
  if(currentProfile?.role!=='admin_geral'||currentProfile?.status!=='aprovado'){toast('Acesso restrito ao administrador geral.');return;}
  document.getElementById('app-page-title').textContent='Administração geral';
- document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><div class="kicker">Gestão da plataforma</div><h2>Painel administrativo</h2><p>Gerencie os cadastros e solicitações de acesso à plataforma.</p><div class="admin-grid"><div class="admin-tile"><strong>Usuários e aprovações</strong><span>Consultar, aprovar ou bloquear contas.</span><button class="app-action" style="margin-top:12px" onclick="loadAdminUsers()">Gerenciar usuários →</button></div><div class="admin-tile"><strong>Instituições</strong><span>Cadastro e gestão de instituições — próxima etapa.</span></div><div class="admin-tile"><strong>Módulos e serviços</strong><span>Configuração dos ambientes — próxima etapa.</span></div><div class="admin-tile"><strong>Permissões e perfis</strong><span>Os privilégios administrativos permanecem protegidos.</span></div></div><div id="admin-users-area"></div><div class="app-notice"><strong>Segurança:</strong> somente um administrador geral aprovado pode consultar os cadastros e alterar a situação de outras contas. A função admin_geral não pode ser concedida por esta tela.</div><button class="app-action" onclick="showAppHome()">← Voltar à visão geral</button></div>`;setActiveNav(3);
+ document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><div class="kicker">Gestão da plataforma</div><h2>Painel administrativo</h2><p>Gerencie os cadastros e solicitações de acesso à plataforma.</p><div class="admin-grid"><div class="admin-tile"><strong>Usuários e aprovações</strong><span>Consultar, aprovar ou bloquear contas.</span><button class="app-action" style="margin-top:12px" onclick="loadAdminUsers()">Gerenciar usuários →</button></div><div class="admin-tile"><strong>Instituições</strong><span>Cadastro e gestão de instituições — próxima etapa.</span></div><div class="admin-tile"><strong>Módulos e serviços</strong><span>Configuração dos ambientes — próxima etapa.</span></div><div class="admin-tile"><strong>Perfis e permissões</strong><span>Classifique usuários aprovados e controle seus níveis de acesso.</span></div></div><div id="admin-users-area"></div><div class="app-notice"><strong>Segurança:</strong> somente um administrador geral aprovado pode consultar os cadastros e alterar a situação de outras contas. A função admin_geral não pode ser concedida por esta tela. O perfil declarado no cadastro é separado do nível de acesso atribuído pelo administrador.</div><button class="app-action" onclick="showAppHome()">← Voltar à visão geral</button></div>`;setActiveNav(3);
 }
 async function loadAdminUsers(){
  const area=document.getElementById('admin-users-area');
@@ -370,20 +370,43 @@ async function loadAdminUsers(){
   area.innerHTML=`<section style="margin-top:24px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h3 style="color:#173d69;margin:0">Usuários cadastrados</h3><p style="color:#64748b;font-size:13px;margin:5px 0 12px">${users.length} cadastro(s) encontrados.</p></div><button class="app-action" onclick="loadAdminUsers()">↻ Atualizar lista</button></div><div class="admin-grid"><div class="admin-tile"><strong>${counts.pendente}</strong><span>Pendentes</span></div><div class="admin-tile"><strong>${counts.aprovado}</strong><span>Aprovados</span></div><div class="admin-tile"><strong>${counts.bloqueado}</strong><span>Bloqueados</span></div></div><input id="admin-user-search" type="search" placeholder="Buscar por nome ou e-mail..." oninput="filterAdminUsers()" style="width:100%;box-sizing:border-box;margin:16px 0;padding:12px;border:1px solid #d7e0eb;border-radius:10px;font:inherit"><div id="admin-users-list">${adminUserCards(users)}</div></section>`;
  }catch(error){console.error('Erro ao consultar usuários:',error);area.innerHTML=`<div class="app-notice"><strong>Não foi possível carregar os usuários.</strong><br>${escapeHtml(error?.message||'Verifique se as regras atualizadas do Firestore já foram publicadas.')}</div>`;}
 }
+const SABERIA_ROLES = {
+ usuario: 'Usuário padrão',
+ professor: 'Professor / Educador',
+ estudante: 'Estudante',
+ responsavel: 'Familiar / Responsável',
+ produtor: 'Autor / Produtor de conteúdo',
+ profissional: 'Profissional / Especialista',
+ admin_institucional: 'Administrador institucional',
+ admin_geral: 'Administrador geral'
+};
+function suggestedRoleFromProfile(profile){
+ const p=String(profile||'').toLocaleLowerCase('pt-BR');
+ if(p.includes('professor')||p.includes('educador'))return 'professor';
+ if(p.includes('estudante'))return 'estudante';
+ if(p.includes('responsável')||p.includes('familiar'))return 'responsavel';
+ if(p.includes('autor')||p.includes('produtor'))return 'produtor';
+ if(p.includes('profissional')||p.includes('especialista'))return 'profissional';
+ return 'usuario';
+}
 function adminUserCards(users){
  if(!users.length)return '<div class="admin-tile">Nenhum usuário encontrado.</div>';
  return users.map(u=>{
   const status=u.status||'pendente';
   const label=status==='aprovado'?'Aprovado':status==='bloqueado'?'Bloqueado':'Pendente';
   const color=status==='aprovado'?'#13795b':status==='bloqueado'?'#b42318':'#9a6700';
-  const actions=u.role==='admin_geral'?'<span style="font-size:12px;color:#64748b">Conta administrativa protegida</span>':status==='aprovado'?`<button class="app-action" style="background:#a83232" onclick="setAdminUserStatus('${u.uid}','bloqueado')">Bloquear acesso</button>`:status==='bloqueado'?`<button class="app-action" onclick="setAdminUserStatus('${u.uid}','aprovado')">Reativar conta</button>`:`<button class="app-action" onclick="setAdminUserStatus('${u.uid}','aprovado')">Aprovar</button><button class="app-action" style="background:#a83232;margin-left:7px" onclick="setAdminUserStatus('${u.uid}','bloqueado')">Bloquear</button>`;
-  return `<article class="admin-tile" style="margin:10px 0;display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap"><div style="min-width:220px;flex:1"><strong>${escapeHtml(u.name||'Nome não informado')}</strong><span style="display:block;margin-top:4px">${escapeHtml(u.email||'E-mail não informado')}</span><span style="display:block;margin-top:4px">Perfil: ${escapeHtml(u.perfil||'Não informado')} · <b style="color:${color}">${label}</b></span></div><div>${actions}</div></article>`;
+  const protectedAccount=u.role==='admin_geral';
+  const actions=protectedAccount?'<span style="font-size:12px;color:#64748b">Conta administrativa protegida</span>':status==='aprovado'?`<button class="app-action" style="background:#a83232" onclick="setAdminUserStatus('${u.uid}','bloqueado')">Bloquear acesso</button>`:status==='bloqueado'?`<button class="app-action" onclick="setAdminUserStatus('${u.uid}','aprovado')">Reativar conta</button>`:`<button class="app-action" onclick="setAdminUserStatus('${u.uid}','aprovado')">Aprovar</button><button class="app-action" style="background:#a83232;margin-left:7px" onclick="setAdminUserStatus('${u.uid}','bloqueado')">Bloquear</button>`;
+  const role=u.role||'usuario';
+  const roleOptions=Object.entries(SABERIA_ROLES).filter(([key])=>['usuario','professor','estudante','responsavel','produtor','profissional'].includes(key)).map(([key,label])=>`<option value="${key}" ${role===key?'selected':''}>${label}</option>`).join('');
+  const roleControl=protectedAccount?`<div style="margin-top:12px;font-size:13px;color:#64748b">Nível de acesso: <strong>${SABERIA_ROLES[role]||escapeHtml(role)}</strong></div>`:`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px"><label style="font-size:12px;color:#475569" for="role-${u.uid}">Nível de acesso</label><select id="role-${u.uid}" ${status!=='aprovado'?'disabled':''} style="padding:9px;border:1px solid #d7e0eb;border-radius:8px;max-width:260px">${roleOptions}</select><button class="app-action" ${status!=='aprovado'?'disabled style="opacity:.55;cursor:not-allowed"':''} onclick="setAdminUserRole('${u.uid}')">Salvar acesso</button></div>${status!=='aprovado'?'<small style="display:block;color:#64748b;margin-top:5px">A classificação de acesso fica disponível após a aprovação.</small>':''}`;
+  return `<article class="admin-tile" style="margin:10px 0;display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap"><div style="min-width:240px;flex:1"><strong>${escapeHtml(u.name||'Nome não informado')}</strong><span style="display:block;margin-top:4px">${escapeHtml(u.email||'E-mail não informado')}</span><span style="display:block;margin-top:4px;font-size:13px">Perfil declarado: ${escapeHtml(u.perfil||'Não informado')}</span><span style="display:block;margin-top:5px"><b style="color:${color}">${label}</b></span>${roleControl}</div><div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">${actions}</div></article>`;
  }).join('');
 }
 window.loadAdminUsers=loadAdminUsers;
 window.filterAdminUsers=function(){
  const term=(document.getElementById('admin-user-search')?.value||'').trim().toLocaleLowerCase('pt-BR');
- const list=(window.adminUsersCache||[]).filter(u=>`${u.name||''} ${u.email||''} ${u.perfil||''}`.toLocaleLowerCase('pt-BR').includes(term));
+ const list=(window.adminUsersCache||[]).filter(u=>`${u.name||''} ${u.email||''} ${u.perfil||''} ${SABERIA_ROLES[u.role]||u.role||''}`.toLocaleLowerCase('pt-BR').includes(term));
  const target=document.getElementById('admin-users-list');if(target)target.innerHTML=adminUserCards(list);
 };
 window.setAdminUserStatus=async function(uid,status){
@@ -396,6 +419,22 @@ window.setAdminUserStatus=async function(uid,status){
  try{await updateDoc(doc(db,'users',uid),{status});toast(status==='aprovado'?'Conta aprovada com sucesso.':'Acesso bloqueado.');await loadAdminUsers();}
  catch(error){console.error('Erro ao atualizar usuário:',error);toast('Não foi possível atualizar. Confira as regras do Firestore.');}
 };
+
+window.setAdminUserRole=async function(uid){
+ if(currentProfile?.role!=='admin_geral'||currentProfile?.status!=='aprovado'){toast('Acesso não autorizado.');return;}
+ const target=(window.adminUsersCache||[]).find(u=>u.uid===uid);
+ if(!target||target.role==='admin_geral'||target.status!=='aprovado'){toast('Somente contas aprovadas podem receber classificação de acesso.');return;}
+ const select=document.getElementById(`role-${uid}`);
+ const role=select?.value;
+ const allowed=['usuario','professor','estudante','responsavel','produtor','profissional'];
+ if(!allowed.includes(role)){toast('Nível de acesso inválido.');return;}
+ if(role===(target.role||'usuario')){toast('O nível de acesso já está selecionado.');return;}
+ const label=SABERIA_ROLES[role];
+ if(!confirm(`Deseja definir o nível de acesso de ${target.name||target.email||'este usuário'} como “${label}”?`))return;
+ try{await updateDoc(doc(db,'users',uid),{role});toast('Nível de acesso atualizado.');await loadAdminUsers();}
+ catch(error){console.error('Erro ao atualizar nível de acesso:',error);toast('Não foi possível atualizar o acesso. Confira as regras do Firestore.');}
+};
+
 function showPublicSite(){document.getElementById('app-dashboard').classList.remove('active');window.scrollTo({top:0,behavior:'smooth'});}
 Object.assign(window,{showAppHome,showAppModules,showAppSection,showAdminPanel,showPublicSite,openAppModule});
 window.addEventListener('hashchange',()=>{if(auth.currentUser&&currentProfile?.status==='aprovado')renderDashboard(auth.currentUser,currentProfile)});
