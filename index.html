@@ -115,9 +115,22 @@ footer{background:#102e50;color:#d8e5f1;padding:48px 0 20px}.footer-grid{display
 .brand-image{display:inline-flex;align-items:center;line-height:0;min-width:0}
 .brand-image img{display:block;width:270px;max-width:42vw;height:auto;max-height:none;object-fit:contain;object-position:center}
 .footer-brand-image img{width:250px;max-width:100%;height:auto;object-fit:contain}
-.app-brand{padding:10px 8px 16px;border-bottom:1px solid #ffffff2b;background:transparent;border-radius:12px;line-height:0}
-.app-brand img{display:block;width:100%;max-width:190px;height:auto;object-fit:contain}
-@media(max-width:650px){.brand-image img{width:205px;max-width:65vw;height:auto}.footer-brand-image img{width:220px}.app-brand img{max-width:150px}}
+.app-brand{display:flex;align-items:center;justify-content:center;padding:12px 10px;margin:4px 0 16px;background:#ffffff;border:1px solid #e3ebf4;border-radius:14px;line-height:0;box-shadow:0 4px 14px #071b331f;min-height:76px}
+.app-brand img{display:block;width:100%;max-width:190px;height:auto;max-height:76px;object-fit:contain;object-position:center}
+.app-sidebar .app-brand img{filter:none}
+@media(max-width:650px){.brand-image img{width:205px;max-width:65vw;height:auto}.footer-brand-image img{width:220px}.app-brand{min-height:64px;padding:9px 8px}.app-brand img{max-width:150px;max-height:62px}}
+
+
+/* Gestão de instituições */
+.inst-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.inst-form .field{margin:0}.inst-form .field.full{grid-column:1/-1}
+.inst-form label{display:block;font-size:12px;font-weight:700;color:#475569;margin-bottom:5px}
+.inst-form input,.inst-form select,.inst-form textarea{width:100%;box-sizing:border-box;padding:11px;border:1px solid #d7e0eb;border-radius:9px;font:inherit;background:#fff;color:#263445}
+.inst-card{background:#fff;border:1px solid #e2eaf3;border-radius:14px;padding:16px;margin:12px 0}
+.inst-meta{font-size:13px;color:#64748b;line-height:1.7}.inst-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.inst-members{margin-top:14px;padding-top:12px;border-top:1px solid #e8eef5}.inst-members select{padding:9px;border:1px solid #d7e0eb;border-radius:8px;max-width:100%}
+.inst-status{font-size:12px;font-weight:700}.inst-member-row{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #eef2f7;font-size:13px}
+@media(max-width:650px){.inst-form{grid-template-columns:1fr}.inst-form .field.full{grid-column:auto}}
 
 </style>
 </head>
@@ -346,13 +359,13 @@ function openAppModule(id){
 function showAppSection(section){
  if(section==='perfil'){
  document.getElementById('app-page-title').textContent='Meu perfil';
- document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><h2>Meu perfil</h2><p>Informações da sua conta SABERIA.</p><p><strong>Nome:</strong> ${escapeHtml(currentProfile?.name||'')}</p><p><strong>E-mail:</strong> ${escapeHtml(auth.currentUser?.email||'')}</p><p><strong>Perfil:</strong> ${escapeHtml(currentProfile?.perfil||'')}</p><p><strong>Situação:</strong> ${escapeHtml(currentProfile?.status||'')}</p><p><strong>Tipo de acesso:</strong> ${escapeHtml(currentProfile?.role||'usuario')}</p></div>`;setActiveNav(2);
+ document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><h2>Meu perfil</h2><p>Informações da sua conta SABERIA.</p><p><strong>Nome:</strong> ${escapeHtml(currentProfile?.name||'')}</p><p><strong>E-mail:</strong> ${escapeHtml(auth.currentUser?.email||'')}</p><p><strong>Perfil:</strong> ${escapeHtml(currentProfile?.perfil||'')}</p><p><strong>Situação:</strong> ${escapeHtml(currentProfile?.status||'')}</p><p><strong>Tipo de acesso:</strong> ${escapeHtml(currentProfile?.role||'usuario')}</p><button class="app-action" style="margin-top:14px" onclick="showInstitutionRequest()">Solicitar cadastro de instituição</button></div>`;setActiveNav(2);
  }
 }
 function showAdminPanel(){
  if(currentProfile?.role!=='admin_geral'||currentProfile?.status!=='aprovado'){toast('Acesso restrito ao administrador geral.');return;}
  document.getElementById('app-page-title').textContent='Administração geral';
- document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><div class="kicker">Gestão da plataforma</div><h2>Painel administrativo</h2><p>Gerencie os cadastros e solicitações de acesso à plataforma.</p><div class="admin-grid"><div class="admin-tile"><strong>Usuários e aprovações</strong><span>Consultar, aprovar ou bloquear contas.</span><button class="app-action" style="margin-top:12px" onclick="loadAdminUsers()">Gerenciar usuários →</button></div><div class="admin-tile"><strong>Instituições</strong><span>Cadastro e gestão de instituições — próxima etapa.</span></div><div class="admin-tile"><strong>Módulos e serviços</strong><span>Configuração dos ambientes — próxima etapa.</span></div><div class="admin-tile"><strong>Perfis e permissões</strong><span>Classifique usuários aprovados e controle seus níveis de acesso.</span></div></div><div id="admin-users-area"></div><div class="app-notice"><strong>Segurança:</strong> somente um administrador geral aprovado pode consultar os cadastros e alterar a situação de outras contas. A função admin_geral não pode ser concedida por esta tela. O perfil declarado no cadastro é separado do nível de acesso atribuído pelo administrador.</div><button class="app-action" onclick="showAppHome()">← Voltar à visão geral</button></div>`;setActiveNav(3);
+ document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><div class="kicker">Gestão da plataforma</div><h2>Painel administrativo</h2><p>Gerencie os cadastros e solicitações de acesso à plataforma.</p><div class="admin-grid"><div class="admin-tile"><strong>Usuários e aprovações</strong><span>Consultar, aprovar ou bloquear contas.</span><button class="app-action" style="margin-top:12px" onclick="loadAdminUsers()">Gerenciar usuários →</button></div><div class="admin-tile"><strong>Instituições</strong><span>Cadastre, aprove e organize instituições e seus vínculos.</span><button class="app-action" style="margin-top:12px" onclick="loadAdminInstitutions()">Gerenciar instituições →</button></div><div class="admin-tile"><strong>Módulos e serviços</strong><span>Configuração dos ambientes — próxima etapa.</span></div><div class="admin-tile"><strong>Perfis e permissões</strong><span>Classifique usuários aprovados e controle seus níveis de acesso.</span></div></div><div id="admin-users-area"></div><div class="app-notice"><strong>Segurança:</strong> somente um administrador geral aprovado pode consultar os cadastros e alterar a situação de outras contas. A função admin_geral não pode ser concedida por esta tela. O perfil declarado no cadastro é separado do nível de acesso atribuído pelo administrador.</div><button class="app-action" onclick="showAppHome()">← Voltar à visão geral</button></div>`;setActiveNav(3);
 }
 async function loadAdminUsers(){
  const area=document.getElementById('admin-users-area');
@@ -433,6 +446,110 @@ window.setAdminUserRole=async function(uid){
  if(!confirm(`Deseja definir o nível de acesso de ${target.name||target.email||'este usuário'} como “${label}”?`))return;
  try{await updateDoc(doc(db,'users',uid),{role});toast('Nível de acesso atualizado.');await loadAdminUsers();}
  catch(error){console.error('Erro ao atualizar nível de acesso:',error);toast('Não foi possível atualizar o acesso. Confira as regras do Firestore.');}
+};
+
+
+function showInstitutionRequest(){
+ if(!auth.currentUser||currentProfile?.status!=='aprovado'){toast('Entre com uma conta aprovada para solicitar o cadastro.');return;}
+ document.getElementById('app-page-title').textContent='Solicitar cadastro de instituição';
+ document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><div class="kicker">Instituições SABERIA</div><h2>Solicitar cadastro de instituição</h2><p>Preencha os dados da instituição. A solicitação ficará pendente até a análise do administrador geral.</p>
+ <form class="inst-form" onsubmit="createInstitutionRequest(event)">
+  <div class="field"><label for="inst-name">Nome da instituição *</label><input id="inst-name" maxlength="140" required placeholder="Nome completo"></div>
+  <div class="field"><label for="inst-type">Tipo de instituição *</label><select id="inst-type" required><option value="">Selecione</option><option>Escola</option><option>Universidade / Faculdade</option><option>Instituto / Centro de formação</option><option>Organização social</option><option>Empresa</option><option>Projeto educacional</option><option>Outra</option></select></div>
+  <div class="field"><label for="inst-city">Município *</label><input id="inst-city" maxlength="80" required placeholder="Município"></div>
+  <div class="field"><label for="inst-state">Estado (UF) *</label><input id="inst-state" maxlength="2" required placeholder="PA" style="text-transform:uppercase"></div>
+  <div class="field"><label for="inst-contact">Responsável</label><input id="inst-contact" maxlength="100" placeholder="Nome do responsável"></div>
+  <div class="field"><label for="inst-email">E-mail de contato</label><input id="inst-email" type="email" maxlength="160" placeholder="contato@instituicao.org"></div>
+  <div class="field"><label for="inst-phone">Telefone</label><input id="inst-phone" maxlength="30" placeholder="(00) 00000-0000"></div>
+  <div class="field full"><label for="inst-description">Descrição (opcional)</label><textarea id="inst-description" rows="2" maxlength="500" placeholder="Breve apresentação da instituição"></textarea></div>
+  <div class="field full"><button class="app-action" type="submit">Enviar solicitação</button> <button class="app-action" type="button" style="background:#64748b" onclick="showAppSection('perfil')">Cancelar</button></div>
+ </form></div>`;
+ setActiveNav(2);
+}
+window.showInstitutionRequest=showInstitutionRequest;
+async function loadAdminInstitutions(){
+ const area=document.getElementById('admin-users-area');
+ if(!area)return;
+ if(currentProfile?.role!=='admin_geral'||currentProfile?.status!=='aprovado'){toast('Acesso não autorizado.');return;}
+ document.getElementById('app-page-title').textContent='Gerenciamento de instituições';
+ area.innerHTML='<p style="padding:18px;color:#64748b">Carregando instituições...</p>';
+ try{
+  const [instSnap,userSnap,memberSnap]=await Promise.all([
+   getDocs(collection(db,'institutions')),
+   getDocs(collection(db,'users')),
+   getDocs(collection(db,'institution_memberships'))
+  ]);
+  const institutions=instSnap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'pt-BR'));
+  const users=userSnap.docs.map(d=>({uid:d.id,...d.data()})).filter(u=>u.status==='aprovado'&&u.role!=='admin_geral').sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'pt-BR'));
+  const memberships=memberSnap.docs.map(d=>({id:d.id,...d.data()}));
+  window.saberiaInstitutions=institutions;window.saberiaApprovedUsers=users;window.saberiaInstitutionMemberships=memberships;
+  const counts={pendente:0,aprovado:0,bloqueado:0};institutions.forEach(x=>{if(counts[x.status]!==undefined)counts[x.status]++;});
+  area.innerHTML=`<section style="margin-top:24px">
+   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h3 style="color:#173d69;margin:0">Instituições cadastradas</h3><p style="color:#64748b;font-size:13px;margin:5px 0 12px">Cadastro, validação e vínculo de usuários.</p></div><button class="app-action" onclick="loadAdminInstitutions()">↻ Atualizar lista</button></div>
+   <div class="admin-grid"><div class="admin-tile"><strong>${counts.pendente}</strong><span>Pendentes</span></div><div class="admin-tile"><strong>${counts.aprovado}</strong><span>Aprovadas</span></div><div class="admin-tile"><strong>${counts.bloqueado}</strong><span>Bloqueadas</span></div></div>
+   <div class="app-panel" style="margin-top:16px"><h3 style="margin:0;color:#173d69">Cadastrar instituição</h3><p style="font-size:13px;color:#64748b;margin:6px 0">O cadastro entra como pendente e precisa ser aprovado pelo administrador geral.</p>
+    <form class="inst-form" onsubmit="createInstitutionRequest(event)">
+     <div class="field"><label for="inst-name">Nome da instituição *</label><input id="inst-name" maxlength="140" required placeholder="Nome completo"></div>
+     <div class="field"><label for="inst-type">Tipo de instituição *</label><select id="inst-type" required><option value="">Selecione</option><option>Escola</option><option>Universidade / Faculdade</option><option>Instituto / Centro de formação</option><option>Organização social</option><option>Empresa</option><option>Projeto educacional</option><option>Outra</option></select></div>
+     <div class="field"><label for="inst-city">Município *</label><input id="inst-city" maxlength="80" required placeholder="Município"></div>
+     <div class="field"><label for="inst-state">Estado (UF) *</label><input id="inst-state" maxlength="2" required placeholder="PA" style="text-transform:uppercase"></div>
+     <div class="field"><label for="inst-contact">Responsável</label><input id="inst-contact" maxlength="100" placeholder="Nome do responsável"></div>
+     <div class="field"><label for="inst-email">E-mail de contato</label><input id="inst-email" type="email" maxlength="160" placeholder="contato@instituicao.org"></div>
+     <div class="field"><label for="inst-phone">Telefone</label><input id="inst-phone" maxlength="30" placeholder="(00) 00000-0000"></div>
+     <div class="field full"><label for="inst-description">Descrição (opcional)</label><textarea id="inst-description" rows="2" maxlength="500" placeholder="Breve apresentação da instituição"></textarea></div>
+     <div class="field full"><button class="app-action" type="submit">Enviar cadastro para aprovação</button></div>
+    </form>
+   </div>
+   <div style="margin-top:20px"><h3 style="color:#173d69">Lista de instituições</h3><input id="inst-search" type="search" placeholder="Buscar por nome, município ou tipo..." oninput="filterInstitutions()" style="width:100%;box-sizing:border-box;margin:8px 0 12px;padding:12px;border:1px solid #d7e0eb;border-radius:10px;font:inherit"><div id="institutions-list">${institutionCards(institutions,memberships,users)}</div></div>
+   <div class="app-notice" style="margin-top:16px"><strong>Controle de acesso:</strong> nesta versão, somente o administrador geral pode aprovar instituições e criar ou encerrar vínculos. A administração institucional será habilitada em etapa posterior, com permissões próprias.</div>
+   <button class="app-action" style="margin-top:12px" onclick="showAdminPanel()">← Voltar à administração</button>
+  </section>`;
+  setActiveNav(3);
+ }catch(error){console.error('Erro ao carregar instituições:',error);area.innerHTML=`<div class="app-notice"><strong>Não foi possível carregar as instituições.</strong><br>${escapeHtml(error?.message||'Confira se as regras atualizadas do Firestore foram publicadas.')}</div><button class="app-action" onclick="showAdminPanel()">← Voltar</button>`;}
+}
+function institutionCards(institutions,memberships,users){
+ if(!institutions.length)return '<div class="admin-tile">Nenhuma instituição cadastrada até o momento.</div>';
+ return institutions.map(inst=>{
+  const status=inst.status||'pendente';const label=status==='aprovado'?'Aprovada':status==='bloqueado'?'Bloqueada':'Pendente';
+  const color=status==='aprovado'?'#13795b':status==='bloqueado'?'#b42318':'#9a6700';
+  const actions=status==='pendente'?`<button class="app-action" onclick="setInstitutionStatus('${inst.id}','aprovado')">Aprovar</button><button class="app-action" style="background:#a83232" onclick="setInstitutionStatus('${inst.id}','bloqueado')">Bloquear</button>`:status==='aprovado'?`<button class="app-action" style="background:#a83232" onclick="setInstitutionStatus('${inst.id}','bloqueado')">Bloquear</button>`:`<button class="app-action" onclick="setInstitutionStatus('${inst.id}','aprovado')">Reativar</button>`;
+  const active=memberships.filter(m=>m.institutionId===inst.id&&m.status==='ativo');
+  const memberRows=active.length?active.map(m=>`<div class="inst-member-row"><span><strong>${escapeHtml(m.userName||'Usuário')}</strong><br><span style="color:#64748b">${escapeHtml(m.userEmail||'')} · ${escapeHtml(m.memberRole||'membro')}</span></span><button class="app-action" style="background:#a83232" onclick="deactivateInstitutionMembership('${m.id}')">Encerrar vínculo</button></div>`).join(''):'<p style="font-size:13px;color:#64748b">Nenhum usuário vinculado.</p>';
+  const userOptions=users.map(u=>`<option value="${u.uid}">${escapeHtml(u.name||u.email||u.uid)} — ${escapeHtml(u.email||'')}</option>`).join('');
+  const memberForm=status==='aprovado'?`<div class="inst-members"><strong style="color:#173d69">Vincular usuário aprovado</strong><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><select id="inst-user-${inst.id}"><option value="">Selecione um usuário</option>${userOptions}</select><select id="inst-member-role-${inst.id}"><option value="professor">Professor / Educador</option><option value="estudante">Estudante</option><option value="responsavel">Familiar / Responsável</option><option value="gestor">Gestor / Representante</option><option value="profissional">Profissional</option></select><button class="app-action" onclick="addInstitutionMembership('${inst.id}')">Vincular</button></div><div style="margin-top:12px"><strong style="font-size:13px;color:#173d69">Usuários vinculados (${active.length})</strong>${memberRows}</div></div>`:`<div class="inst-members"><p style="font-size:12px;color:#64748b">A vinculação de usuários fica disponível após a aprovação da instituição.</p></div>`;
+  return `<article class="inst-card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div style="min-width:220px;flex:1"><strong style="color:#173d69;font-size:16px">${escapeHtml(inst.name||'Instituição sem nome')}</strong><div class="inst-meta">${escapeHtml(inst.type||'Tipo não informado')} · ${escapeHtml(inst.city||'')} / ${escapeHtml(inst.state||'')}<br>Responsável: ${escapeHtml(inst.contactName||'Não informado')}<br>Contato: ${escapeHtml(inst.contactEmail||'Não informado')} ${inst.phone?'· '+escapeHtml(inst.phone):''}</div><span class="inst-status" style="color:${color}">${label}</span></div><div class="inst-actions">${actions}</div></div>${memberForm}</article>`;
+ }).join('');
+}
+window.loadAdminInstitutions=loadAdminInstitutions;
+window.createInstitutionRequest=async function(event){
+ event.preventDefault();if(!auth.currentUser||currentProfile?.status!=='aprovado'){toast('É necessário entrar com uma conta aprovada para solicitar o cadastro.');return;}
+ const value=id=>(document.getElementById(id)?.value||'').trim();
+ const name=value('inst-name'),type=value('inst-type'),city=value('inst-city'),state=value('inst-state').toUpperCase();
+ if(!name||!type||!city||!/^[A-Z]{2}$/.test(state)){toast('Preencha nome, tipo, município e UF corretamente.');return;}
+ try{const ref=doc(collection(db,'institutions'));await setDoc(ref,{name,type,city,state,contactName:value('inst-contact'),contactEmail:value('inst-email'),phone:value('inst-phone'),description:value('inst-description'),status:'pendente',createdBy:auth.currentUser.uid,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});toast('Solicitação de instituição enviada. Aguarde a análise do administrador geral.');if(currentProfile?.role==='admin_geral')await loadAdminInstitutions();else showAppSection('perfil');}
+ catch(error){console.error('Erro ao cadastrar instituição:',error);toast('Não foi possível cadastrar. Confira as regras do Firestore.');}
+};
+window.setInstitutionStatus=async function(id,status){
+ if(currentProfile?.role!=='admin_geral'||currentProfile?.status!=='aprovado'){toast('Acesso não autorizado.');return;}
+ if(!['aprovado','bloqueado'].includes(status))return;const inst=(window.saberiaInstitutions||[]).find(x=>x.id===id);
+ if(!inst){toast('Instituição não encontrada. Atualize a lista.');return;}
+ const action=status==='aprovado'?'aprovar':'bloquear';if(!confirm(`Deseja ${action} a instituição “${inst.name}”?`))return;
+ try{await updateDoc(doc(db,'institutions',id),{status,updatedAt:serverTimestamp()});toast(status==='aprovado'?'Instituição aprovada.':'Instituição bloqueada.');await loadAdminInstitutions();}
+ catch(error){console.error('Erro ao alterar instituição:',error);toast('Não foi possível alterar a situação. Confira as regras do Firestore.');}
+};
+window.filterInstitutions=function(){const term=(document.getElementById('inst-search')?.value||'').trim().toLocaleLowerCase('pt-BR');const list=(window.saberiaInstitutions||[]).filter(x=>`${x.name||''} ${x.city||''} ${x.type||''} ${x.state||''}`.toLocaleLowerCase('pt-BR').includes(term));const target=document.getElementById('institutions-list');if(target)target.innerHTML=institutionCards(list,window.saberiaInstitutionMemberships||[],window.saberiaApprovedUsers||[]);};
+window.addInstitutionMembership=async function(institutionId){
+ if(currentProfile?.role!=='admin_geral'||currentProfile?.status!=='aprovado'){toast('Acesso não autorizado.');return;}
+ const inst=(window.saberiaInstitutions||[]).find(x=>x.id===institutionId);const uid=document.getElementById(`inst-user-${institutionId}`)?.value;const memberRole=document.getElementById(`inst-member-role-${institutionId}`)?.value;
+ const user=(window.saberiaApprovedUsers||[]).find(u=>u.uid===uid);if(!inst||inst.status!=='aprovado'||!user){toast('Selecione uma instituição aprovada e um usuário válido.');return;}
+ const id=`${institutionId}_${uid}`;try{const existing=(window.saberiaInstitutionMemberships||[]).find(m=>m.id===id);if(existing){await updateDoc(doc(db,'institution_memberships',id),{status:'ativo',memberRole,updatedAt:serverTimestamp()});}else{await setDoc(doc(db,'institution_memberships',id),{institutionId,institutionName:inst.name,userId:uid,userName:user.name||'',userEmail:user.email||'',memberRole,status:'ativo',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});}toast('Usuário vinculado à instituição.');await loadAdminInstitutions();}
+ catch(error){console.error('Erro ao vincular usuário:',error);toast('Não foi possível criar o vínculo. Confira as regras do Firestore.');}
+};
+window.deactivateInstitutionMembership=async function(id){
+ if(currentProfile?.role!=='admin_geral'||currentProfile?.status!=='aprovado'){toast('Acesso não autorizado.');return;}
+ if(!confirm('Deseja encerrar este vínculo institucional?'))return;
+ try{await updateDoc(doc(db,'institution_memberships',id),{status:'inativo',updatedAt:serverTimestamp()});toast('Vínculo encerrado.');await loadAdminInstitutions();}
+ catch(error){console.error('Erro ao encerrar vínculo:',error);toast('Não foi possível encerrar o vínculo. Confira as regras do Firestore.');}
 };
 
 function showPublicSite(){document.getElementById('app-dashboard').classList.remove('active');window.scrollTo({top:0,behavior:'smooth'});}
