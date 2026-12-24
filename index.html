@@ -150,6 +150,103 @@ footer{background:#102e50;color:#d8e5f1;padding:48px 0 20px}.footer-grid{display
 
 <div class="modal-backdrop" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" onclick="if(event.target===this)closeModal()"><div class="modal"><button class="modal-close" onclick="closeModal()" aria-label="Fechar">×</button><div id="modal-content"></div></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+import { getFirestore, doc, setDoc, getDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyC-G_nI4NRieh7jYUfAsjVmu5Ls9Gl7olQ",
+  authDomain: "saberia-e225b.firebaseapp.com",
+  projectId: "saberia-e225b",
+  storageBucket: "saberia-e225b.firebasestorage.app",
+  messagingSenderId: "174749912967",
+  appId: "1:174749912967:web:b1fa9432cff397db420d22",
+  measurementId: "G-WQQ1YH8TN1"
+};
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
+const googleProvider = new GoogleAuthProvider();
+let currentProfile = null;
+
+function authMessage(message, isError=false){
+ const el=document.getElementById('auth-feedback');
+ if(el){el.textContent=message;el.style.background=isError?'#fff0ef':'#e8f6f1';el.style.color=isError?'#9b2c25':'#176b59';}
+ else if(window.toast) window.toast(message);
+}
+function friendlyAuthError(error){
+ const code=error?.code||'';
+ const messages={
+  'auth/invalid-credential':'E-mail ou senha incorretos.',
+  'auth/user-not-found':'Não encontramos uma conta com esse e-mail.',
+  'auth/wrong-password':'Senha incorreta.',
+  'auth/email-already-in-use':'Este e-mail já possui cadastro. Tente entrar.',
+  'auth/weak-password':'A senha deve ter pelo menos 6 caracteres.',
+  'auth/invalid-email':'Informe um endereço de e-mail válido.',
+  'auth/popup-closed-by-user':'A janela de autenticação foi fechada antes da conclusão.',
+  'auth/unauthorized-domain':'Este domínio ainda não está autorizado no Firebase Authentication.',
+  'permission-denied':'O Firestore bloqueou a gravação. Confira as regras de segurança publicadas.'
+ };
+ return messages[code]||`Não foi possível concluir. (${code||'erro inesperado'}) ${error?.message||''}`;
+}
+async function ensureProfile(user, extra={}){
+ const ref=doc(db,'users',user.uid);
+ const snap=await getDoc(ref);
+ if(!snap.exists()){
+  const profile={name:user.displayName||extra.name||'Usuário SABERIA',email:user.email||'',role:'usuario',status:'pendente',perfil:extra.perfil||'Não informado',interesse:extra.interesse||'',createdAt:serverTimestamp()};
+  await setDoc(ref,profile);
+  currentProfile={...profile,createdAt:null};
+ }else currentProfile=snap.data();
+ return currentProfile;
+}
+window.firebaseRegister=async function(event){
+ event.preventDefault();
+ const name=document.getElementById('signup-name').value.trim();
+ const perfil=document.getElementById('signup-profile').value;
+ const email=document.getElementById('signup-email').value.trim();
+ const password=document.getElementById('signup-pass').value;
+ const interesse=document.getElementById('signup-interest').value.trim();
+ const btn=event.submitter;if(btn){btn.disabled=true;btn.textContent='Criando conta...';}
+ try{
+  const credential=await createUserWithEmailAndPassword(auth,email,password);
+  await updateProfile(credential.user,{displayName:name});
+  await ensureProfile(credential.user,{name,perfil,interesse});
+  renderAccount(credential.user,currentProfile);
+ }catch(error){authMessage(friendlyAuthError(error),true);}
+ finally{if(btn){btn.disabled=false;btn.textContent='Criar minha conta →';}}
+};
+window.firebaseLogin=async function(event){
+ event.preventDefault();
+ const email=document.getElementById('login-email').value.trim();
+ const password=document.getElementById('login-pass').value;
+ try{const credential=await signInWithEmailAndPassword(auth,email,password);const profile=await ensureProfile(credential.user);renderAccount(credential.user,profile);}
+ catch(error){authMessage(friendlyAuthError(error),true);}
+};
+window.firebaseGoogleLogin=async function(){
+ try{const result=await signInWithPopup(auth,googleProvider);const profile=await ensureProfile(result.user);renderAccount(result.user,profile);}
+ catch(error){authMessage(friendlyAuthError(error),true);}
+};
+window.firebaseResetPassword=async function(){
+ const email=document.getElementById('login-email')?.value.trim();
+ if(!email){authMessage('Digite seu e-mail no campo acima para receber o link de recuperação.',true);return;}
+ try{await sendPasswordResetEmail(auth,email);authMessage('Enviamos um link de recuperação para seu e-mail. Verifique também a caixa de spam.');}
+ catch(error){authMessage(friendlyAuthError(error),true);}
+};
+window.firebaseLogout=async function(){try{await signOut(auth);currentProfile=null;closeModal();toast('Você saiu da sua conta.');}catch(error){toast(friendlyAuthError(error));}};
+function escapeHtml(value=''){return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+function renderAccount(user,profile){
+ const status=profile?.status||'pendente';
+ const statusText=status==='aprovado'?'Acesso aprovado':status==='bloqueado'?'Acesso suspenso':'Cadastro recebido — aguardando validação';
+ document.getElementById('modal-content').innerHTML=`<div class="kicker">Conta SABERIA</div><h2 id="modal-title">Olá, ${escapeHtml(profile?.name||user.displayName||'usuário')}!</h2><p>${escapeHtml(user.email||'')}</p><div class="notice">${statusText}. Seu perfil atual é <strong>${escapeHtml(profile?.perfil||'Não informado')}</strong>. Os recursos serão liberados conforme as permissões da plataforma.</div><p><strong>Tipo de conta:</strong> ${escapeHtml(profile?.role||'usuario')}</p><button class="btn btn-outline" onclick="firebaseLogout()">Sair da conta</button>`;
+ showModal();
+}
+onAuthStateChanged(auth,async user=>{
+ if(user){try{const snap=await getDoc(doc(db,'users',user.uid));currentProfile=snap.exists()?snap.data():null;}catch(error){console.error('Falha ao carregar perfil SABERIA:',error);}}
+ else currentProfile=null;
+});
+
+</script>
 <script>
 const services={
  professor:{title:"Professor Digital",tag:"Planejamento e prática docente",desc:"Um espaço de trabalho para organizar a rotina pedagógica e criar experiências de aprendizagem.",features:["Planejamento de aulas e sequências didáticas","Organização de turmas e conteúdos","Criação de atividades e materiais","Registro de projetos e acompanhamento","Compartilhamento de práticas com outros educadores"]},
@@ -166,10 +263,10 @@ const services={
 function openService(id){const s=services[id];document.getElementById('modal-content').innerHTML=`<div class="kicker">${s.tag}</div><h2 id="modal-title">${s.title}</h2><p>${s.desc}</p><h3 style="font-size:1rem;margin-top:20px">O que este ambiente contempla</h3><ul>${s.features.map(x=>`<li>${x}</li>`).join('')}</ul><div class="notice">Este é o catálogo inicial da plataforma. Os serviços estão apresentados como proposta funcional de produto; integrações, contas e recursos online serão ativados nas próximas etapas de desenvolvimento.</div><button class="btn btn-primary" onclick="closeModal();openModal('cadastro')">Tenho interesse →</button>`;showModal()}
 function openModal(type){
  const c=document.getElementById('modal-content');
- if(type==='login')c.innerHTML=`<div class="kicker">Bem-vindo de volta</div><h2 id="modal-title">Entrar na SABERIA</h2><p>Acesse sua área de aprendizagem e colaboração.</p><form onsubmit="demoSubmit(event,'A autenticação será conectada na próxima etapa do projeto.')"><div class="field"><label for="login-email">E-mail</label><input id="login-email" type="email" required placeholder="seuemail@exemplo.com"></div><div class="field"><label for="login-pass">Senha</label><input id="login-pass" type="password" required placeholder="Sua senha"></div><button class="btn btn-primary" type="submit">Entrar</button></form><div class="notice">Versão inicial demonstrativa: o acesso real será habilitado após a integração com o serviço de autenticação.</div>`;
- else if(type==='cadastro')c.innerHTML=`<div class="kicker">Faça parte</div><h2 id="modal-title">Comece sua jornada na SABERIA</h2><p>Conte um pouco sobre você. Nesta primeira versão, o formulário demonstra o fluxo de interesse.</p><form onsubmit="demoSubmit(event,'Seu interesse foi registrado nesta demonstração. O cadastro online será ativado na integração do sistema.')"><div class="form-row"><div class="field"><label for="nome">Nome</label><input id="nome" required placeholder="Seu nome"></div><div class="field"><label for="perfil">Como você participa?</label><select id="perfil" required><option value="">Selecione</option><option>Professor(a) / Educador(a)</option><option>Estudante</option><option>Familiar / Responsável</option><option>Instituição de ensino</option><option>Profissional / Especialista</option><option>Autor(a) / Produtor(a)</option><option>Outro</option></select></div></div><div class="field"><label for="email">E-mail</label><input id="email" type="email" required placeholder="seuemail@exemplo.com"></div><div class="field"><label for="interesse">O que você gostaria de encontrar na SABERIA?</label><textarea id="interesse" placeholder="Conte brevemente..."></textarea></div><button class="btn btn-primary" type="submit">Enviar interesse →</button></form><div class="notice">Os dados não são enviados a um servidor nesta versão. Não insira informações sensíveis.</div>`;
+ if(type==='login')c.innerHTML=`<div class="kicker">Bem-vindo de volta</div><h2 id="modal-title">Entrar na SABERIA</h2><p>Acesse sua área de aprendizagem e colaboração.</p><form onsubmit="firebaseLogin(event)"><div class="field"><label for="login-email">E-mail</label><input id="login-email" type="email" autocomplete="username" required placeholder="seuemail@exemplo.com"></div><div class="field"><label for="login-pass">Senha</label><input id="login-pass" type="password" autocomplete="current-password" required placeholder="Sua senha"></div><button class="btn btn-primary" type="submit">Entrar</button></form><button class="btn btn-outline" style="width:100%;margin-top:10px" onclick="firebaseGoogleLogin()">Continuar com Google</button><button class="btn btn-soft" style="width:100%;margin-top:10px" onclick="firebaseResetPassword()">Esqueci minha senha</button><p id="auth-feedback" class="notice" role="status">Acesso protegido pelo Firebase.</p>`;
+ else if(type==='cadastro')c.innerHTML=`<div class="kicker">Faça parte</div><h2 id="modal-title">Crie seu acesso à SABERIA</h2><p>Seu cadastro será criado com acesso inicial padrão. A liberação de recursos e perfis especiais será feita conforme as regras da plataforma.</p><form onsubmit="firebaseRegister(event)"><div class="field"><label for="signup-name">Nome completo</label><input id="signup-name" required maxlength="100" autocomplete="name" placeholder="Seu nome"></div><div class="field"><label for="signup-profile">Como você participa da educação?</label><select id="signup-profile" required><option value="">Selecione seu perfil</option><option>Professor(a) / Educador(a)</option><option>Estudante</option><option>Familiar / Responsável</option><option>Instituição de ensino</option><option>Profissional / Especialista</option><option>Autor(a) / Produtor(a)</option><option>Outro</option></select></div><div class="field"><label for="signup-email">E-mail</label><input id="signup-email" type="email" required autocomplete="email" placeholder="seuemail@exemplo.com"></div><div class="field"><label for="signup-pass">Senha (mínimo de 6 caracteres)</label><input id="signup-pass" type="password" minlength="6" required autocomplete="new-password" placeholder="Crie uma senha"></div><div class="field"><label for="signup-interest">O que você gostaria de encontrar na SABERIA? (opcional)</label><textarea id="signup-interest" maxlength="1000" placeholder="Conte brevemente..."></textarea></div><button class="btn btn-primary" type="submit">Criar minha conta →</button></form><button class="btn btn-outline" style="width:100%;margin-top:10px" onclick="firebaseGoogleLogin()">Cadastrar com Google</button><p id="auth-feedback" class="notice" role="status">Ao criar a conta, seu acesso inicial ficará pendente de validação.</p>`;
  else if(type==='contato')c.innerHTML=`<div class="kicker">Vamos conversar</div><h2 id="modal-title">Fale com a SABERIA</h2><p>Envie uma mensagem de demonstração. O canal oficial de atendimento será configurado na implantação.</p><form onsubmit="demoSubmit(event,'Mensagem validada nesta demonstração. O envio real será configurado posteriormente.')"><div class="field"><label for="contato-nome">Nome</label><input id="contato-nome" required></div><div class="field"><label for="contato-email">E-mail</label><input id="contato-email" type="email" required></div><div class="field"><label for="mensagem">Mensagem</label><textarea id="mensagem" required></textarea></div><button class="btn btn-primary">Enviar mensagem</button></form>`;
- else c.innerHTML=`<div class="kicker">Informações</div><h2 id="modal-title">Termos e privacidade</h2><p>Esta primeira versão é uma apresentação demonstrativa da proposta SABERIA. Ainda não há cadastro, autenticação, pagamentos ou envio de dados conectado a serviços externos.</p><ul><li>Não informe dados pessoais sensíveis nesta demonstração.</li><li>Formulários exibem apenas uma confirmação local, sem transmissão.</li><li>Antes do lançamento, serão publicados Termos de Uso e Política de Privacidade completos, com identificação do responsável, finalidades, bases legais, retenção e canais de atendimento.</li><li>Recursos educacionais e respostas automatizadas deverão ser utilizados com avaliação e supervisão humana.</li></ul>`;
+ else c.innerHTML=`<div class="kicker">Informações</div><h2 id="modal-title">Termos e privacidade</h2><p>A SABERIA utiliza Firebase Authentication para autenticação e Firestore para armazenar dados básicos do perfil. O acesso inicial é limitado e poderá depender de aprovação. Antes do lançamento amplo, serão publicados Termos de Uso e Política de Privacidade completos.</p><ul><li>Não informe dados pessoais sensíveis nesta demonstração.</li><li>Formulários exibem apenas uma confirmação local, sem transmissão.</li><li>Antes do lançamento, serão publicados Termos de Uso e Política de Privacidade completos, com identificação do responsável, finalidades, bases legais, retenção e canais de atendimento.</li><li>Recursos educacionais e respostas automatizadas deverão ser utilizados com avaliação e supervisão humana.</li></ul>`;
  showModal();
 }
 function showModal(){document.getElementById('modal').classList.add('show');document.body.style.overflow='hidden'}
