@@ -104,6 +104,7 @@ footer{background:#102e50;color:#d8e5f1;padding:48px 0 20px}.footer-grid{display
 .app-module .ico{font-size:23px;margin-bottom:11px}.app-module strong{display:block;color:#173d69;font-size:14px;margin-bottom:6px}.app-module span{font-size:11px;line-height:1.5;color:#64748b}
 .app-content-panel{background:white;border:1px solid #e3eaf2;border-radius:17px;padding:24px;line-height:1.7}
 .app-content-panel h2{font:800 23px Montserrat,Arial,sans-serif;color:#173d69;margin:0 0 8px}.app-content-panel h3{font-size:15px;color:#173d69;margin-top:22px}.app-content-panel li{margin:7px 0;color:#52657a;font-size:13px}
+.app-action:disabled{opacity:.65;cursor:wait;filter:saturate(.7)}
 .app-action{border:0;border-radius:10px;background:#2876b8;color:white;padding:11px 16px;font-weight:700;cursor:pointer;margin-top:12px}
 .app-notice{background:#e8f4f9;border-left:4px solid #2876b8;border-radius:8px;padding:12px 14px;color:#31546f;font-size:12px;margin-top:18px}
 .admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin-top:16px}.admin-tile{border:1px solid #e3eaf2;border-radius:12px;padding:16px;background:#fbfdff}.admin-tile strong{display:block;color:#173d69}.admin-tile span{font-size:12px;color:#64748b}
@@ -584,7 +585,7 @@ window.managerCancelInvitation=async function(id){if(!confirm('Cancelar este con
 window.loadMyInstitutionInvitations=async function(){
  const view=document.getElementById('app-view');document.getElementById('app-page-title').textContent='Convites institucionais';view.innerHTML='<p style="padding:18px;color:#64748b">Consultando seus convites...</p>';
  try{const email=String(auth.currentUser?.email||'').toLowerCase();const snap=await getDocs(query(collection(db,'institution_invitations'),where('email','==',email),where('status','==','pendente')));const items=snap.docs.map(d=>({id:d.id,...d.data()}));
-  view.innerHTML=`<div class="app-content-panel"><h2>Convites institucionais</h2><p>Confira os convites recebidos para participar de instituições na SABERIA.</p>${items.length?items.map(i=>`<div class="inst-member-row"><span><strong>${escapeHtml(i.institutionName||'Instituição')}</strong><br><span style="color:#64748b">Perfil proposto: ${escapeHtml(i.memberRole||'')}</span></span><span style="display:flex;gap:7px;flex-wrap:wrap"><button class="app-action" onclick="acceptInstitutionInvitation('${i.id}')">Aceitar</button><button class="app-action" style="background:#64748b" onclick="declineInstitutionInvitation('${i.id}')">Recusar</button></span></div>`).join(''):'<p style="color:#64748b">Você não possui convites pendentes.</p>'}<button class="app-action" style="margin-top:14px" onclick="showAppSection(\'perfil\')">Voltar ao perfil</button></div>`;setActiveNav(2);
+  view.innerHTML=`<div class="app-content-panel"><h2>Convites institucionais</h2><p>Confira os convites recebidos para participar de instituições na SABERIA.</p>${items.length?items.map(i=>`<div class="inst-member-row"><span><strong>${escapeHtml(i.institutionName||'Instituição')}</strong><br><span style="color:#64748b">Perfil proposto: ${escapeHtml(i.memberRole||'')}</span></span><span style="display:flex;gap:7px;flex-wrap:wrap"><button type="button" class="app-action" data-invitation-action="accept" data-invitation-id="${escapeHtml(i.id)}">Aceitar</button><button type="button" class="app-action" style="background:#64748b" data-invitation-action="decline" data-invitation-id="${escapeHtml(i.id)}">Recusar</button></span></div>`).join(''):'<p style="color:#64748b">Você não possui convites pendentes.</p>'}<button class="app-action" style="margin-top:14px" onclick="showAppSection(\'perfil\')">Voltar ao perfil</button></div>`;setActiveNav(2);
  }catch(error){console.error(error);view.innerHTML='<div class="app-notice">Não foi possível consultar seus convites.</div>';}
 };
 window.acceptInstitutionInvitation=async function(id){
@@ -597,6 +598,31 @@ window.acceptInstitutionInvitation=async function(id){
  }catch(error){console.error('Erro ao aceitar convite:',error);toast(error.message||'Não foi possível aceitar o convite.');}
 };
 window.declineInstitutionInvitation=async function(id){try{const ref=doc(db,'institution_invitations',id);const snap=await getDoc(ref);if(!snap.exists()||snap.data().email!==String(auth.currentUser?.email||'').toLowerCase()||snap.data().status!=='pendente')throw new Error('Convite indisponível.');await updateDoc(ref,{status:'recusado',declinedAt:serverTimestamp()});toast('Convite recusado.');await loadMyInstitutionInvitations();}catch(error){console.error(error);toast(error.message||'Não foi possível recusar o convite.');}};
+// Delegação de eventos para os botões renderizados dinamicamente na lista de convites.
+const invitationActionView=document.getElementById('app-view');
+if(invitationActionView && !invitationActionView.dataset.invitationActionsBound){
+ invitationActionView.dataset.invitationActionsBound='true';
+ invitationActionView.addEventListener('click',async event=>{
+  const button=event.target.closest('button[data-invitation-action]');
+  if(!button || !invitationActionView.contains(button))return;
+  const action=button.dataset.invitationAction;
+  const invitationId=button.dataset.invitationId;
+  if(!invitationId || !['accept','decline'].includes(action))return;
+  const row=button.closest('.inst-member-row');
+  const relatedButtons=row?Array.from(row.querySelectorAll('button[data-invitation-action]')):[button];
+  relatedButtons.forEach(b=>{b.disabled=true;b.style.opacity='.65';b.style.cursor='wait';});
+  const originalLabel=button.textContent;
+  button.textContent=action==='accept'?'Aceitando...':'Recusando...';
+  try{
+   if(action==='accept')await window.acceptInstitutionInvitation(invitationId);
+   else await window.declineInstitutionInvitation(invitationId);
+  }finally{
+   relatedButtons.forEach(b=>{if(b.isConnected){b.disabled=false;b.style.opacity='';b.style.cursor='';}});
+   if(button.isConnected)button.textContent=originalLabel;
+  }
+ });
+}
+
 window.updateManagedInstitution=async function(event){
  event.preventDefault();const inst=window.saberiaManagerInstitution;if(!inst||!auth.currentUser)return;
  const val=id=>(document.getElementById(id)?.value||'').trim();const state=val('mgr-inst-state').toUpperCase();
