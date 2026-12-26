@@ -158,6 +158,24 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 .institution-logo-label{display:block;color:#52647c;font-size:12px;font-weight:600;margin:8px 0}
 .institution-logo-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .institution-logo-actions button:disabled{opacity:.5;cursor:not-allowed}.institution-logo-actions .secondary{background:#edf2f7;color:#173d69}
+
+/* V15 — central de avisos no painel principal */
+.app-top-actions{display:flex;align-items:center;gap:10px;min-width:0}
+.saberia-bell{position:relative;display:grid;place-items:center;flex:0 0 43px;width:43px;height:43px;border:1px solid #d8e4f0;border-radius:12px;color:#173d69;background:#fff;font-size:20px;cursor:pointer}
+.saberia-bell:hover,.saberia-bell[aria-expanded="true"]{background:#e8f2fb;border-color:#8eb4db}
+.saberia-bell-count{position:absolute;top:-6px;right:-7px;min-width:20px;height:20px;padding:0 4px;border-radius:12px;display:grid;place-items:center;background:#d63b3b;color:white;font:700 10px Arial;border:2px solid white}
+#saberia-notification-panel[hidden],#saberia-notification-count[hidden]{display:none!important}
+.saberia-notification-panel{margin:0 0 18px;background:#fff;border:1px solid #dce7f2;border-radius:14px;padding:16px;box-shadow:0 4px 16px #173d690a}
+.saberia-notification-head{display:flex;justify-content:space-between;gap:12px;align-items:center}.saberia-notification-head h2{color:#173d69;font-size:18px;margin:0}.saberia-notification-head p{color:#64748b;font-size:12px;margin:4px 0 0}
+.saberia-notification-controls{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.saberia-notification-controls select{border:1px solid #d7e0eb;border-radius:8px;background:white;padding:8px;color:#173d69;font:inherit;font-size:12px}
+.saberia-notice-read{border:1px solid #d9e4ee;border-radius:8px;background:white;color:#24558a;font-size:12px;padding:8px 10px;cursor:pointer;font-weight:600}.saberia-notice-read:disabled{opacity:.45;cursor:not-allowed}
+.saberia-notification-list{display:grid;gap:9px;max-height:440px;overflow-y:auto}
+.saberia-notice{display:flex;align-items:center;justify-content:space-between;gap:14px;border:1px solid #e2eaf3;border-radius:10px;padding:12px;background:white}
+.saberia-notice-unread{border-left:4px solid #2876b8;background:#f3f8fd}
+.saberia-notice-text{min-width:0;overflow-wrap:anywhere}.saberia-notice-text strong{display:block;color:#173d69;font-size:14px;margin:3px 0}.saberia-notice-text p{font-size:12px;color:#52647c;margin:0}
+.saberia-notice-source{font-size:11px;color:#64748b}.saberia-notice-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;flex-shrink:0}.saberia-notice-actions .app-action{padding:8px 12px;font-size:12px}.saberia-notice-empty{font-size:13px;color:#64748b;padding:12px}
+@media(max-width:650px){.app-top-actions{gap:5px}.saberia-bell{width:35px;height:35px;flex-basis:35px;font-size:17px}.saberia-notice{align-items:flex-start;flex-direction:column}.saberia-notice-actions{justify-content:flex-start}.app-top{flex-wrap:wrap}.app-top-actions{margin-left:auto}}
+
 </style>
 </head>
 <body>
@@ -253,7 +271,8 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
    <div class="app-side-bottom"><button onclick="showPublicSite()">↗ Ver site público</button><button onclick="firebaseLogout()">⇥ Sair da conta</button></div>
   </aside>
   <main class="app-main">
-   <div class="app-top"><div><h1 id="app-page-title">Visão geral</h1><p>Seu espaço de aprendizagem, criação e colaboração.</p></div><div class="app-user"><div class="app-avatar" id="app-avatar">S</div><div><strong id="app-user-name">Usuário</strong><br><span id="app-user-role">Membro SABERIA</span></div></div></div>
+   <div class="app-top"><div><h1 id="app-page-title">Visão geral</h1><p>Seu espaço de aprendizagem, criação e colaboração.</p></div><div class="app-top-actions"><button type="button" class="saberia-bell" id="saberia-notification-button" aria-label="Notificações" aria-controls="saberia-notification-panel" aria-expanded="false"><span aria-hidden="true">🔔</span><span id="saberia-notification-count" class="saberia-bell-count" hidden>0</span></button><div class="app-user"><div class="app-avatar" id="app-avatar">S</div><div><strong id="app-user-name">Usuário</strong><br><span id="app-user-role">Membro SABERIA</span></div></div></div></div>
+   <section id="saberia-notification-panel" class="saberia-notification-panel" aria-label="Central de notificações" hidden><div class="saberia-notification-head"><div><h2>Notificações</h2><p id="saberia-notification-label" role="status">Carregando notificações…</p></div><button type="button" class="saberia-notice-read" id="saberia-notification-close" aria-label="Fechar notificações">Fechar</button></div><div class="saberia-notification-controls"><select id="saberia-notification-filter" aria-label="Filtrar notificações"><option value="all">Todas</option><option value="unread">Não lidas</option></select><button type="button" class="saberia-notice-read" id="saberia-notification-refresh">Atualizar</button><button type="button" class="saberia-notice-read" id="saberia-notification-read-all">Marcar todas como lidas</button></div><div id="saberia-notification-list" class="saberia-notification-list"></div></section>
    <div id="app-institution-brand" class="app-institution-brand" hidden><img id="app-institution-logo" alt="Logo institucional" hidden><div><small>Instituição vinculada</small><strong id="app-institution-name"></strong></div><select id="app-institution-picker" aria-label="Selecionar instituição" hidden></select></div>
    <div id="app-view"></div>
   </main>
@@ -266,7 +285,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebas
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
-import {prepareDailyEvent} from "./horarios/js/daily.js?v=14";
+import {prepareDailyEvent} from "./horarios/js/daily.js?v=15";
+import {prepareRequest,approvedRequestEvent,requestNotice,dailyNotices,mergeNotices} from "./horarios/js/requests.js?v=15";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC-G_nI4NRieh7jYUfAsjVmu5Ls9Gl7olQ",
@@ -287,7 +307,7 @@ let authEpoch = 0;
 let authOperation = false;
 let managerInstitution=null,managerMembers=[];
 function clearAccessContext(){
- resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
+ resetNotifications();resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
  window.adminUsersCache=[];window.saberiaInstitutions=[];window.saberiaApprovedUsers=[];
  window.saberiaInstitutionMemberships=[];window.saberiaAllUsers=[];window.saberiaManagerScopes=[];
  const nav=document.getElementById('admin-nav');if(nav)nav.style.display='none';
@@ -357,13 +377,14 @@ async function loadDashboardBranding(uid){
     await setDoc(doc(db,'institution_schedule_access',institutionId+'_'+uid),{institutionId,userId:uid,membershipId:membership.id,memberRole:m.memberRole,status:'ativo',updatedAt:serverTimestamp()},{merge:true});
     if(!valid())return;
     const inst=await getDocFromServer(doc(db,'institutions',institutionId));
-    if(inst.exists()&&inst.data().status==='aprovado')found.set(institutionId,{id:institutionId,name:inst.data().name});
+    if(inst.exists()&&inst.data().status==='aprovado')found.set(institutionId,{id:institutionId,name:inst.data().name,memberRole:m.memberRole,membershipId:membership.id});
    }catch(error){if(error.code!=='permission-denied')console.warn('Vínculo indisponível:',error);}
   }
  }catch(error){console.warn('Não foi possível conferir as marcas institucionais:',error);}
  if(!valid())return;
  brandChoices=[...found.values()].sort((a,b)=>Number(!!b.manager)-Number(!!a.manager)||String(a.name).localeCompare(String(b.name),'pt-BR'));
  renderDashboardBrandChoice(brandChoices.find(x=>x.id===existing)?.id||brandChoices[0]?.id,uid,token);
+ startNotifications(uid);
 }
 async function prepareInstitutionLogo(file){
  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('Selecione uma imagem PNG, JPG ou WebP.');
@@ -444,6 +465,7 @@ let horariosUnsubscribe=null;
 let horariosPublicationUnsubscribe=null;
 let horariosPersonalUnsubscribe=null;
 let horariosDailyUnsubscribe=null;
+let horariosRequestUnsubscribe=null;
 
 function clearHorariosIntent(){
  pendingHorarios=false;pendingHorariosView='';
@@ -451,6 +473,7 @@ function clearHorariosIntent(){
  if(['horarios','meu-horario'].includes(url.searchParams.get('modulo'))){url.searchParams.delete('modulo');history.replaceState(null,'',url);}
 }
 function closeHorarios(){
+ if(horariosRequestUnsubscribe){horariosRequestUnsubscribe();horariosRequestUnsubscribe=null;}
  if(horariosDailyUnsubscribe){horariosDailyUnsubscribe();horariosDailyUnsubscribe=null;}
  if(horariosPersonalUnsubscribe){horariosPersonalUnsubscribe();horariosPersonalUnsubscribe=null;}
  if(horariosPublicationUnsubscribe){horariosPublicationUnsubscribe();horariosPublicationUnsubscribe=null;}
@@ -458,16 +481,18 @@ function closeHorarios(){
  horariosFrame=null;horariosSessionUid=null;
  document.getElementById('horarios-host')?.remove();
 }
-function openHorarios(view=pendingHorariosView){
+function openHorarios(view=pendingHorariosView,context=null){
  if(!approvedSession())return false;
- const personal=view==="personal";
+ const personal=view==="personal",requested=["personal","requests","daily"].includes(view)?view:"";
  clearHorariosIntent();
  if(horariosFrame&&horariosSessionUid===auth.currentUser.uid)return true;
  closeHorarios();
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- frame.src='./horarios/?integrado=14'+(personal?'&view=personal':'');host.appendChild(frame);document.body.appendChild(host);
+ const params=new URLSearchParams({integrado:'15'});if(requested)params.set('view',requested);
+ if(context){for(const k of ['institution','period','day','request','student'])if(context[k])params.set(k,String(context[k]));}
+ frame.src='./horarios/?'+params.toString();host.appendChild(frame);document.body.appendChild(host);
  return true;
 }
 function openHorariosEntry(){
@@ -506,6 +531,13 @@ function guardianRef(id,key,guardianUid,studentUid){return doc(db,'institution_s
 function dailyRef(id,key,rev){return doc(db,'institution_schedule_periods',id,'periods',key,'daily_changes',rev);}
 function dailyAuditRef(id,key,rev,eventId){return doc(db,'institution_schedule_periods',id,'periods',key,'daily_changes',rev,'audit',eventId);}
 function dailyAuditCollection(id,key,rev){return collection(db,'institution_schedule_periods',id,'periods',key,'daily_changes',rev,'audit');}
+function scheduleRequestRef(id){return doc(db,'schedule_change_requests',id);}
+function requestQuery(institutionId,periodId,manager,uid){
+ const filters=[where('institutionId','==',institutionId)];
+ if(periodId)filters.push(where('periodId','==',periodId));
+ if(!manager)filters.push(where('requesterUid','==',uid));
+ return query(collection(db,'schedule_change_requests'),...filters);
+}
 function cleanPeriod(input){
  const name=String(input.name||'').trim(),startDate=String(input.startDate||''),endDate=String(input.endDate||'');
  if(!name||name.length>80)throw new Error('Informe um nome de período de até 80 caracteres.');
@@ -733,7 +765,72 @@ window.getSaberiaHorariosSession=function(requester){
     tx.set(dailyRef(id,key,expectedRev),{events:[...events,event]});
     tx.set(dailyAuditRef(id,key,expectedRev,eventId),{actorUid:uid,actorName:String(currentProfile?.name||auth.currentUser?.email||uid).slice(0,140),createdAt:serverTimestamp()});
     return event;
+   }).then(event=>{refreshNotificationsSoon();return event;});
+  },
+  watchRequests(id,key,manager,onData,onError){
+   assertSession();if(horariosRequestUnsubscribe)horariosRequestUnsubscribe();
+   let closed=false;
+   const unsub=onSnapshot(requestQuery(id,key,manager,uid),{includeMetadataChanges:true},snap=>{
+    if(closed)return;
+    try{assertSession();if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){onData(null);return;}
+     onData(snap.docs.map(d=>({id:d.id,...d.data()})));
+    }catch(error){if(!closed)onError(error);}
+   },error=>{if(!closed)onError(error);});
+   const stop=()=>{closed=true;unsub();if(horariosRequestUnsubscribe===stop)horariosRequestUnsubscribe=null;};
+   horariosRequestUnsubscribe=stop;return stop;
+  },
+  async submitRequest(id,key,expectedRev,input){
+   assertSession();const requestId='e_'+crypto.randomUUID();
+   const result=await runTransaction(db,async tx=>{
+    assertSession();
+    const period=await tx.get(periodRef(id,key)),m=period.exists()?period.data():null;
+    if(!m||m.status!=='aberto'||m.publicationStatus!=='publicado'||m.revisionId!==expectedRev)throw new Error('A publicação mudou ou o período foi encerrado.');
+    const rev=await tx.get(revisionRef(id,key,expectedRev)),journal=await tx.get(dailyRef(id,key,expectedRev)),assignment=await tx.get(academicRef(id,key,uid));
+    if(!rev.exists()||!assignment.exists())throw new Error('Sua associação docente ou a publicação não está disponível.');
+    const link=assignment.data(),s=rev.data().data,events=journal.exists()?journal.data().events:[];
+    if(link.userId!==uid||link.kind!=='professor')throw new Error('Somente seu vínculo acadêmico docente pode solicitar alterações.');
+    const {proposal,sourceIndex}=prepareRequest(s,m,events,link,input,requestId);
+    const record={institutionId:id,periodId:key,revisionId:expectedRev,requesterUid:uid,membershipId:link.membershipId,requesterName:link.memberName,teacherId:link.targetId,sourceIndex,proposal,status:'pendente',createdAt:serverTimestamp(),decisionAt:null,decidedBy:'',decisionReason:'',approvedEventId:''};
+    tx.set(scheduleRequestRef(requestId),record);return requestId;
    });
+   refreshNotificationsSoon();return result;
+  },
+  async decideRequest(id,key,requestId,decision,reason=''){
+   assertSession();
+   if(!['aprovada','recusada','retirada'].includes(decision))throw new Error('Decisão inválida.');
+   const why=String(reason??'').trim();
+   if(why.length>160||((decision==='recusada'||decision==='retirada')&&!why))throw new Error('Informe o motivo (até 160 caracteres).');
+   const result=await runTransaction(db,async tx=>{
+    assertSession();
+    const request=await tx.get(scheduleRequestRef(requestId)),r=request.exists()?request.data():null;
+    if(!r||r.institutionId!==id||r.periodId!==key||r.status!=='pendente')throw new Error('A solicitação não está mais pendente neste período.');
+    if(decision==='retirada'){
+     if(r.requesterUid!==uid)throw new Error('Somente o autor pode retirar sua solicitação.');
+    }else{
+     if(r.requesterUid===uid)throw new Error('O professor não pode decidir a própria solicitação.');
+     // Confirma escopo institucional antes de qualquer decisão (as regras também verificam).
+     const scope=await tx.get(scopeRef(uid)),inst=await tx.get(doc(db,'institutions',id));
+     if(!scope.exists()||scope.data().institutionId!==id||scope.data().managerUserId!==uid||!inst.exists()||inst.data().managerUserId!==uid||inst.data().status!=='aprovado')throw new Error('Apenas o gestor institucional designado pode analisar esta solicitação.');
+    }
+    let eventId='';
+    if(decision==='aprovada'){
+     const period=await tx.get(periodRef(id,key)),m=period.exists()?period.data():null;
+     if(!m||m.status!=='aberto'||m.publicationStatus!=='publicado'||m.revisionId!==r.revisionId)throw new Error('A publicação mudou ou o período foi encerrado. Recuse e solicite novo envio.');
+     const revision=await tx.get(revisionRef(id,key,r.revisionId)),draft=await tx.get(draftsRef(id,key)),ledger=await tx.get(dailyRef(id,key,r.revisionId));
+     const assignment=await tx.get(academicRef(id,key,r.requesterUid)),member=await tx.get(doc(db,'institution_memberships',r.membershipId));
+     if(!revision.exists()||!draft.exists()||!assignment.exists()||!member.exists())throw new Error('Cadastros ou vínculo docente indisponíveis.');
+     const link=assignment.data(),a=member.data();
+     if(link.userId!==r.requesterUid||a.userId!==r.requesterUid||a.institutionId!==id||a.memberRole!=='professor'||a.status!=='ativo')throw new Error('O vínculo institucional do professor está inativo.');
+     const events=ledger.exists()?ledger.data().events:[];
+     const event=approvedRequestEvent(revision.data().data,draft.data().data,m,events,r,link);
+     eventId=event.id;
+     tx.set(dailyRef(id,key,r.revisionId),{events:[...events,event]});
+     tx.set(dailyAuditRef(id,key,r.revisionId,eventId),{actorUid:uid,actorName:String(currentProfile?.name||auth.currentUser?.email||uid).slice(0,140),createdAt:serverTimestamp()});
+    }
+    tx.update(scheduleRequestRef(requestId),{status:decision,decisionAt:serverTimestamp(),decidedBy:uid,decisionReason:why,approvedEventId:eventId});
+    return decision;
+   });
+   refreshNotificationsSoon();return result;
   },
   history(id,key){assertSession();return getDocsFromServer(collection(db,'institution_schedule_periods',id,'periods',key,'revisions'));},
   schedule(id,key){assertSession();return key?getDocFromServer(draftsRef(id,key)):getDocFromServer(doc(db,'institution_schedules',id));},
@@ -798,7 +895,7 @@ window.getSaberiaHorariosSession=function(requester){
    if(!key)throw new Error('Selecione um período letivo antes de alterar a grade.');
    return setDoc(draftsRef(institutionId,key),v12Draft(payload,uid));
   },
-  back(){assertSession();closeHorarios();showAppHome();},
+  back(){assertSession();closeHorarios();showAppHome();refreshNotificationsSoon();},
   async logout(){assertSession();closeHorarios();await window.firebaseLogout();}
  });
 };
@@ -947,6 +1044,159 @@ function renderAccount(user,profile){
  document.getElementById('modal-content').innerHTML=`<div class="kicker">Conta SABERIA</div><h2 id="modal-title">Olá, ${escapeHtml(profile?.name||user.displayName||'usuário')}!</h2><p>${escapeHtml(user.email||'')}</p><div class="notice">${statusText}. Seu perfil atual é <strong>${escapeHtml(profile?.perfil||'Não informado')}</strong>. Aguarde a liberação do acesso.</div><p><strong>Tipo de conta:</strong> ${escapeHtml(profile?.role||'usuario')}</p><button class="btn btn-outline" onclick="firebaseLogout()">Sair da conta</button>`;
  showModal();
 }
+// V15: central compartilhada do painel SABERIA. Apenas recibos de leitura
+// são gravados; conteúdo é derivado dos documentos protegidos por escopo.
+let noticeUid=null,noticeEpoch=0,noticeTimer=null,noticeBusy=false,noticePending=false,noticeItems=[],noticeReadIds=new Set(),noticeError="",noticeReady=false,noticeOnlyUnread=false;
+function notificationReads(uid){return collection(db,'notification_reads',uid,'items');}
+function notificationReadRef(uid,id){return doc(db,'notification_reads',uid,'items',id);}
+function resetNotifications(){
+ ++noticeEpoch;noticeUid=null;noticeBusy=false;noticePending=false;noticeItems=[];noticeReadIds=new Set();noticeError="";noticeReady=false;noticeOnlyUnread=false;
+ if(noticeTimer){clearInterval(noticeTimer);noticeTimer=null;}
+ const p=document.getElementById('saberia-notification-panel');if(p)p.hidden=true;
+ const filter=document.getElementById('saberia-notification-filter');if(filter)filter.value='all';
+ renderNotifications();
+}
+function startNotifications(uid){
+ resetNotifications();
+ if(!sameSession(uid)||!approvedSession())return;
+ noticeUid=uid;refreshNotifications();
+ noticeTimer=setInterval(()=>{if(document.visibilityState!=='hidden')refreshNotifications();},60000);
+}
+function refreshNotificationsSoon(){
+ if(noticeUid&&sameSession(noticeUid)&&approvedSession())void refreshNotifications();
+}
+async function noticeTargets(inst,key,uid){
+ const role=inst.memberRole;
+ if(role==='professor'||role==='estudante'){
+  const snapshot=await getDocFromServer(academicRef(inst.id,key,uid));
+  const l=snapshot.exists()?snapshot.data():null;
+  return l&&l.userId===uid&&l.kind===role?[{mode:role==='professor'?'teacher':'class',id:l.targetId}]:[];
+ }
+ if(role==='responsavel'){
+  const relations=await getDocsFromServer(guardianCollection(inst.id,key,uid)),targets=[];
+  for(const d of relations.docs){
+   try{
+    const r=d.data(),student=await getDocFromServer(academicRef(inst.id,key,d.id)),l=student.exists()?student.data():null;
+    if(r.guardianUserId===uid&&r.studentUserId===d.id&&l?.kind==='estudante'&&l.userId===d.id&&l.membershipId===r.studentMembershipId)targets.push({mode:'class',id:l.targetId,student:d.id});
+   }catch(error){if(error.code!=='permission-denied')throw error;}
+  }
+  return targets;
+ }
+ return [];
+}
+async function refreshNotifications(){
+ const uid=noticeUid,epoch=noticeEpoch;
+ if(!uid||!sameSession(uid)||!approvedSession())return;
+ if(noticeBusy){noticePending=true;return;}
+ noticeBusy=true;noticeError="";
+ const valid=()=>epoch===noticeEpoch&&noticeUid===uid&&sameSession(uid)&&approvedSession();
+ const items=[],errors=[];
+ try{
+  try{
+   const receipt=await getDocsFromServer(notificationReads(uid));
+   if(!valid())return;
+   for(const d of receipt.docs)noticeReadIds.add(d.id);
+  }catch(error){errors.push('Não foi possível atualizar os recibos de leitura.');}
+  const choices=brandChoices.map(x=>({...x}));
+  for(const inst of choices){
+   if(!valid())return;
+   // Gestor: apenas solicitações de seu escopo; docente: apenas as próprias.
+   if(inst.manager||inst.memberRole==='professor'){
+    try{
+     const snap=await getDocsFromServer(requestQuery(inst.id,null,!!inst.manager,uid));
+     if(!valid())return;
+     for(const d of snap.docs){
+      const r={id:d.id,...d.data()};
+      if(r.institutionId!==inst.id||(!inst.manager&&r.requesterUid!==uid))continue;
+      const n=requestNotice(r,inst.manager?'gestor':'professor',inst.name);
+      if(n)items.push(n);
+     }
+    }catch(error){errors.push('Solicitações indisponíveis em '+inst.name+'.');}
+   }
+   if(!['professor','estudante','responsavel'].includes(inst.memberRole))continue;
+   try{
+    const periods=await getDocsFromServer(query(periodCollection(inst.id),where('publicationStatus','==','publicado')));
+    if(!valid())return;
+    for(const d of periods.docs){
+     if(!valid())return;
+     try{
+      const p=d.data();if(p.publicationStatus!=='publicado'||!p.revisionId)continue;
+      const ledger=await getDocFromServer(dailyRef(inst.id,d.id,p.revisionId));
+      if(!valid())return;
+      if(!ledger.exists()||!Array.isArray(ledger.data().events)||!ledger.data().events.length)continue;
+      const targets=await noticeTargets(inst,d.id,uid);
+      if(!valid())return;
+      if(!targets.length)continue;
+      const revision=await getDocFromServer(revisionRef(inst.id,d.id,p.revisionId));
+      if(!valid())return;
+      if(revision.exists())items.push(...dailyNotices(revision.data().data,ledger.data().events,targets,{institutionId:inst.id,periodId:d.id,institution:inst.name}));
+     }catch(error){errors.push('Avisos de horários indisponíveis em '+inst.name+'.');}
+    }
+   }catch(error){errors.push('Períodos indisponíveis em '+inst.name+'.');}
+  }
+ }catch(error){errors.push('Falha na atualização das notificações.');}
+ finally{
+  if(valid()){
+   noticeItems=mergeNotices(items,noticeReadIds);noticeError=[...new Set(errors)].join(' ');noticeReady=true;noticeBusy=false;renderNotifications();
+   if(noticePending){noticePending=false;setTimeout(()=>{if(valid())refreshNotifications();},100);}
+  }
+ }
+}
+function renderNotifications(){
+ const panel=document.getElementById('saberia-notification-panel'),badge=document.getElementById('saberia-notification-count'),button=document.getElementById('saberia-notification-button'),list=document.getElementById('saberia-notification-list'),label=document.getElementById('saberia-notification-label');
+ if(!panel||!badge||!button||!list||!label)return;
+ const unread=noticeItems.filter(n=>!n.read).length;
+ badge.hidden=!unread;badge.textContent=unread>99?'99+':String(unread);button.setAttribute('aria-label',unread?'Notificações, '+unread+' não lidas':'Notificações');button.setAttribute('aria-expanded',String(!panel.hidden));
+ label.textContent=noticeReady?unread+' não lida(s)'+(noticeError?' · atualização parcial':''):'Carregando notificações…';
+ const visible=noticeItems.filter(n=>!noticeOnlyUnread||!n.read);
+ list.innerHTML=(noticeError?'<div class="notice">'+escapeHtml(noticeError)+'</div>':'')+(visible.length?visible.map(n=>'<article class="saberia-notice '+(!n.read?'saberia-notice-unread':'')+'"><div class="saberia-notice-text"><span class="saberia-notice-source">'+escapeHtml(n.institution||'Instituição')+' · Horários</span><strong>'+escapeHtml(n.title)+'</strong><p>'+escapeHtml(n.body)+'</p></div><div class="saberia-notice-actions"><button class="app-action" data-notice-open="'+escapeHtml(n.id)+'">Abrir</button>'+(!n.read?'<button class="saberia-notice-read" data-notice-read="'+escapeHtml(n.id)+'">Marcar como lida</button>':'<span class="saberia-notice-source">Lida</span>')+'</div></article>').join(''):noticeReady?'<div class="saberia-notice-empty">'+(noticeOnlyUnread?'Nenhuma notificação não lida.':'Nenhuma notificação disponível.')+'</div>':'<div class="saberia-notice-empty">Consultando dados da conta…</div>');
+ const all=document.getElementById('saberia-notification-read-all');if(all)all.disabled=!unread;
+}
+async function markNotifications(ids){
+ const uid=noticeUid,epoch=noticeEpoch;
+ if(!uid||!sameSession(uid)||!approvedSession())return false;
+ const selected=[...new Set(ids)].filter(id=>noticeItems.some(n=>n.id===id&&!n.read));
+ try{
+  for(let start=0;start<selected.length;start+=100){
+   if(epoch!==noticeEpoch||!sameSession(uid))return false;
+   const chunk=selected.slice(start,start+100),batch=writeBatch(db);
+   for(const id of chunk)batch.set(notificationReadRef(uid,id),{readAt:serverTimestamp()});
+   await batch.commit();
+   if(epoch!==noticeEpoch||!sameSession(uid))return false;
+   for(const id of chunk)noticeReadIds.add(id);
+   noticeItems=mergeNotices(noticeItems,noticeReadIds);renderNotifications();
+  }
+  return true;
+ }catch(error){if(epoch===noticeEpoch&&sameSession(uid))toast('Não foi possível marcar como lida. Confira a conexão.');return false;}
+}
+function toggleNotifications(force){
+ if(!approvedSession())return;
+ const panel=document.getElementById('saberia-notification-panel');if(!panel)return;
+ panel.hidden=typeof force==='boolean'?!force:!panel.hidden;
+ renderNotifications();
+ if(!panel.hidden)refreshNotificationsSoon();
+}
+function bindNotificationPanel(){
+ const panel=document.getElementById('saberia-notification-panel');
+ document.getElementById('saberia-notification-button').addEventListener('click',()=>toggleNotifications());
+ document.getElementById('saberia-notification-close').addEventListener('click',()=>toggleNotifications(false));
+ document.getElementById('saberia-notification-refresh').addEventListener('click',()=>refreshNotificationsSoon());
+ document.getElementById('saberia-notification-read-all').addEventListener('click',()=>markNotifications(noticeItems.filter(n=>!n.read).map(n=>n.id)));
+ document.getElementById('saberia-notification-filter').addEventListener('change',e=>{noticeOnlyUnread=e.target.value==='unread';renderNotifications();});
+ panel.addEventListener('click',async e=>{
+  const button=e.target.closest('button');if(!button||!approvedSession())return;
+  if(button.dataset.noticeRead){await markNotifications([button.dataset.noticeRead]);return;}
+  const n=noticeItems.find(x=>x.id===button.dataset.noticeOpen);if(!n)return;
+  const uid=noticeUid;button.disabled=true;
+  await markNotifications([n.id]);
+  if(!sameSession(uid)||!approvedSession())return;
+  toggleNotifications(false);
+  openHorarios(n.view,{institution:n.institutionId,period:n.periodId,day:n.day,request:n.requestId,student:n.student});
+ });
+ window.addEventListener('focus',()=>refreshNotificationsSoon());
+}
+bindNotificationPanel();
+
 function renderDashboard(user,profile){
  if(auth.currentUser?.uid!==user.uid)return;setProfile(user,profile);if(!profile||profile.status!=='aprovado'){renderAccount(user,profile);return;}
  closeModal();
@@ -958,7 +1208,7 @@ function renderDashboard(user,profile){
  document.getElementById('admin-nav').style.display=profile.role==='admin_geral'?'block':'none';
  document.getElementById('institution-manager-nav').style.display='none';
  if(profile.role!=='admin_geral') checkInstitutionManagerAccess(user.uid);
- showAppHome();loadDashboardBranding(user.uid);
+ resetNotifications();showAppHome();loadDashboardBranding(user.uid);
  if(pendingHorarios)openHorarios();
 }
 function appHomeMarkup(){
@@ -1414,7 +1664,7 @@ window.deactivateInstitutionMembership=async function(id){
  catch(error){console.error('Erro ao encerrar vínculo:',error);toast('Não foi possível encerrar o vínculo. Confira as regras do Firestore.');}
 };
 
-function showPublicSite(){closeHorarios();document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');window.scrollTo({top:0,behavior:'smooth'});}
+function showPublicSite(){closeHorarios();resetNotifications();document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');window.scrollTo({top:0,behavior:'smooth'});}
 Object.assign(window,{showAppHome,showAppModules,showAppSection,showAdminPanel,showPublicSite,openAppModule});
 window.addEventListener('hashchange',()=>{if(auth.currentUser&&currentProfile?.status==='aprovado')renderDashboard(auth.currentUser,currentProfile)});
 onAuthStateChanged(auth,async user=>{
