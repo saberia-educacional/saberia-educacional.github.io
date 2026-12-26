@@ -4,7 +4,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="SABERIA HORÁRIOS — módulo institucional de organização de horários do ecossistema SABERIA EDUCACIONAL">
 <title>SABERIA HORÁRIOS | SABERIA EDUCACIONAL</title>
-<link rel="stylesheet" href="css/style.css?v=9">
+<link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
 <section class="auth-gate" id="authGate">
@@ -21,6 +21,7 @@
 <div class="app-shell" id="appShell" hidden>
 <aside class="sidebar" id="sidebar">
   <div class="brand"><img class="official-logo" src="logo-saberia.png" alt="SABERIA Educacional"></div>
+  <div id="institutionLogoBlock" class="institution-logo-block" hidden><img id="institutionLogo" alt="Logo institucional"><span id="institutionLogoName"></span></div>
   <div class="module-tag">MÓDULO DE GESTÃO</div>
   <div class="product-name">◷ <span>SABERIA HORÁRIOS</span></div>
   <nav id="navigation">
@@ -32,6 +33,8 @@
     <button class="nav-link" data-view="subjects">◈ <span>Disciplinas</span></button>
     <button class="nav-link" data-view="settings">⚙ <span>Configurações</span></button>
     <button class="nav-link" data-view="spaces">▧ <span>Salas e laboratórios</span></button>
+    <button class="nav-link" data-view="periods">▣ <span>Períodos letivos</span></button>
+    <button class="nav-link" data-view="history">◷ <span>Histórico de horários</span></button>
     <button class="nav-link" data-view="official">✓ <span>Horários oficiais</span></button>
     <button class="nav-link" data-view="consultation">▤ <span>Consultas de horários</span></button>
     <button class="nav-link" data-view="reports">▥ <span>Relatórios e dados</span></button>
@@ -40,6 +43,7 @@
 </aside>
 <main class="main-area">
 <header class="topbar"><button class="mobile-menu" id="mobileMenu" aria-label="Abrir menu">☰</button><div class="top-heading"><div class="eyebrow">SABERIA EDUCACIONAL / GESTÃO ACADÊMICA</div><h1 id="pageTitle">Painel geral</h1><small class="institution-caption" id="institutionName"></small></div><div class="top-actions"><select id="institutionSelector" class="institution-selector" aria-label="Selecionar instituição" hidden></select><span class="user-caption" id="currentUserName"></span><span class="save-state" id="saveState">● Aguardando conexão</span><button class="btn btn-light" id="backupBtn">⇩ Backup</button><button class="btn btn-light" id="logoutBtn">Sair</button></div></header>
+<div id="periodBar" class="period-bar report-controls" hidden><label for="periodSelector">Período letivo</label><select id="periodSelector" class="field"></select><span id="periodStatus" class="muted"></span></div>
 <div class="content" id="viewRoot"></div>
 <footer> S A B E R I A &nbsp; E D U C A C I O N A L <span>·</span> SABERIA HORÁRIOS <span class="footer-right">Integrado ao Firestore</span></footer>
 </main>
@@ -51,5 +55,5 @@ if(window.top===window.self){
   window.location.replace(new URL("../?modulo=horarios",window.location.href).href);
 }
 </script>
-<script type="module" src="js/app.js?v=11"></script>
+<script type="module" src="js/app.js?v=12"></script>
 </body></html>
