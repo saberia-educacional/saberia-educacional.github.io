@@ -144,6 +144,20 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 #horarios-frame{width:100%;height:100%;border:0;display:block;background:#f4f6fa}
 
 #signup-institution-fields[hidden]{display:none!important}
+
+/* Identidade visual da instituição — mantém a marca SABERIA. */
+.app-institution-brand{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#fff;border:1px solid #dbe3ec;border-radius:12px;padding:10px 16px;margin:0 0 16px;color:#173d69}
+.app-institution-brand img{max-width:144px;max-height:64px;object-fit:contain}
+.app-institution-brand small{display:block;color:#64748b;font-size:11px}
+.app-institution-brand strong{display:block;font-size:15px}
+.app-institution-brand select{margin-left:auto;max-width:100%;padding:8px;border:1px solid #d7e0eb;border-radius:8px;background:#fff;color:#173d69}
+#app-institution-brand[hidden],#app-institution-brand [hidden],#profile-institution-logo[hidden],#profile-institution-logo [hidden]{display:none!important}
+#profile-institution-logo{margin-top:22px;padding-top:16px;border-top:1px solid #dbe3ec}
+.institution-logo-preview{display:flex;justify-content:center;align-items:center;min-height:90px;max-width:330px;border:1px dashed #d2dce8;border-radius:12px;background:#f8fafc;margin:12px 0;padding:12px}
+.institution-logo-preview img{max-height:125px;max-width:100%;object-fit:contain}
+.institution-logo-label{display:block;color:#52647c;font-size:12px;font-weight:600;margin:8px 0}
+.institution-logo-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.institution-logo-actions button:disabled{opacity:.5;cursor:not-allowed}.institution-logo-actions .secondary{background:#edf2f7;color:#173d69}
 </style>
 </head>
 <body>
@@ -240,6 +254,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
   </aside>
   <main class="app-main">
    <div class="app-top"><div><h1 id="app-page-title">Visão geral</h1><p>Seu espaço de aprendizagem, criação e colaboração.</p></div><div class="app-user"><div class="app-avatar" id="app-avatar">S</div><div><strong id="app-user-name">Usuário</strong><br><span id="app-user-role">Membro SABERIA</span></div></div></div>
+   <div id="app-institution-brand" class="app-institution-brand" hidden><img id="app-institution-logo" alt="Logo institucional" hidden><div><small>Instituição vinculada</small><strong id="app-institution-name"></strong></div><select id="app-institution-picker" aria-label="Selecionar instituição" hidden></select></div>
    <div id="app-view"></div>
   </main>
  </div>
@@ -249,7 +264,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
-import { getFirestore, doc, setDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC-G_nI4NRieh7jYUfAsjVmu5Ls9Gl7olQ",
@@ -270,7 +285,7 @@ let authEpoch = 0;
 let authOperation = false;
 let managerInstitution=null,managerMembers=[];
 function clearAccessContext(){
- currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
+ resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
  window.adminUsersCache=[];window.saberiaInstitutions=[];window.saberiaApprovedUsers=[];
  window.saberiaInstitutionMemberships=[];window.saberiaAllUsers=[];window.saberiaManagerScopes=[];
  const nav=document.getElementById('admin-nav');if(nav)nav.style.display='none';
@@ -283,6 +298,139 @@ function sameSession(uid){return !!uid&&auth.currentUser?.uid===uid&&currentProf
 function requireSession(uid){if(auth.currentUser?.uid!==uid)throw new Error('A conta ativa foi alterada. Entre novamente.');}
 function setProfile(user,profile){requireSession(user.uid);currentProfile=profile;currentProfileUid=user.uid;return profile;}
 function scopeRef(uid){return doc(db,'institution_manager_scopes',uid);}
+
+// Identidade visual institucional — armazenamento compacto sem depender do Storage.
+let brandLoadToken=0,brandChoices=[],dashboardBrandId=null,brandUnsubscribe=null,profileBrandToken=0;
+const safeBrandLogo=value=>typeof value==='string'&&value.length<=180000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)?value:'';
+function brandingRef(id){return doc(db,'institution_branding',id);}
+function resetDashboardBranding(){
+ ++brandLoadToken;
+ if(brandUnsubscribe){brandUnsubscribe();brandUnsubscribe=null;}
+ brandChoices=[];dashboardBrandId=null;
+ const box=document.getElementById('app-institution-brand'),img=document.getElementById('app-institution-logo');
+ if(box)box.hidden=true;if(img){img.hidden=true;img.removeAttribute('src');}
+}
+function renderDashboardBrandChoice(id,uid,token){
+ if(token!==brandLoadToken||!sameSession(uid)||!approvedSession())return;
+ const choice=brandChoices.find(x=>x.id===id),box=document.getElementById('app-institution-brand'),img=document.getElementById('app-institution-logo');
+ if(brandUnsubscribe){brandUnsubscribe();brandUnsubscribe=null;}
+ if(!box||!img)return;
+ img.hidden=true;img.removeAttribute('src');
+ if(!choice){box.hidden=true;return;}
+ dashboardBrandId=id;box.hidden=false;
+ document.getElementById('app-institution-name').textContent=choice.name||'Instituição';
+ const pick=document.getElementById('app-institution-picker');
+ pick.innerHTML=brandChoices.map(x=>`<option value="${escapeHtml(x.id)}">${escapeHtml(x.name||'Instituição')}</option>`).join('');
+ pick.value=id;pick.hidden=brandChoices.length<2;
+ pick.onchange=()=>renderDashboardBrandChoice(pick.value,uid,token);
+ brandUnsubscribe=onSnapshot(brandingRef(id),{includeMetadataChanges:true},snap=>{
+  if(token!==brandLoadToken||dashboardBrandId!==id||!sameSession(uid)||!approvedSession())return;
+  const url=!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites&&snap.exists()?safeBrandLogo(snap.data().logoDataUrl):'';
+  img.hidden=!url;if(url)img.src=url;else img.removeAttribute('src');
+ },error=>{
+  if(token===brandLoadToken&&dashboardBrandId===id){img.hidden=true;img.removeAttribute('src');}
+  console.warn('Marca institucional indisponível:',error);
+ });
+}
+async function loadDashboardBranding(uid){
+ const existing=dashboardBrandId;
+ resetDashboardBranding();const token=brandLoadToken;
+ const valid=()=>token===brandLoadToken&&sameSession(uid)&&approvedSession();
+ const found=new Map();
+ try{
+  // O administrador geral não recebe a marca de uma instituição sem vínculo.
+  if(!adminSession()){
+   try{const inst=await getManagedInstitution();if(valid())found.set(inst.id,{id:inst.id,name:inst.name,manager:true});}
+   catch(error){if(error.code&&error.code!=='permission-denied')console.warn(error);}
+  }
+  if(!valid())return;
+  const memberships=await getDocsFromServer(query(collection(db,'institution_memberships'),where('userId','==',uid),where('status','==','ativo')));
+  for(const membership of memberships.docs){
+   if(!valid())return;
+   const m=membership.data();
+   if(found.has(m.institutionId)||m.userId!==uid||m.status!=='ativo')continue;
+   try{
+    const institutionId=m.institutionId;
+    // A regra exige o vínculo real, mesmo para um índice de acesso já existente.
+    await setDoc(doc(db,'institution_schedule_access',institutionId+'_'+uid),{institutionId,userId:uid,membershipId:membership.id,memberRole:m.memberRole,status:'ativo',updatedAt:serverTimestamp()},{merge:true});
+    if(!valid())return;
+    const inst=await getDocFromServer(doc(db,'institutions',institutionId));
+    if(inst.exists()&&inst.data().status==='aprovado')found.set(institutionId,{id:institutionId,name:inst.data().name});
+   }catch(error){if(error.code!=='permission-denied')console.warn('Vínculo indisponível:',error);}
+  }
+ }catch(error){console.warn('Não foi possível conferir as marcas institucionais:',error);}
+ if(!valid())return;
+ brandChoices=[...found.values()].sort((a,b)=>Number(!!b.manager)-Number(!!a.manager)||String(a.name).localeCompare(String(b.name),'pt-BR'));
+ renderDashboardBrandChoice(brandChoices.find(x=>x.id===existing)?.id||brandChoices[0]?.id,uid,token);
+}
+async function prepareInstitutionLogo(file){
+ if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('Selecione uma imagem PNG, JPG ou WebP.');
+ if(file.size>8*1024*1024)throw new Error('O arquivo original deve ter até 8 MB.');
+ const objectUrl=URL.createObjectURL(file);
+ try{
+  const img=new Image();img.decoding='async';
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error('Não foi possível abrir a imagem.'));img.src=objectUrl;});
+  if(!img.naturalWidth||!img.naturalHeight||img.naturalWidth*img.naturalHeight>40000000)throw new Error('Imagem inválida ou com resolução muito grande.');
+  for(const bound of [640,512,400,320,240,160]){
+   const scale=Math.min(1,bound/Math.max(img.naturalWidth,img.naturalHeight));
+   const width=Math.max(1,Math.round(img.naturalWidth*scale)),height=Math.max(1,Math.round(img.naturalHeight*scale));
+   const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+   const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Não foi possível preparar a imagem.');
+   ctx.drawImage(img,0,0,width,height);
+   for(const url of [canvas.toDataURL('image/png'),canvas.toDataURL('image/webp',0.93),canvas.toDataURL('image/webp',0.82)]){
+    if(safeBrandLogo(url))return {logoDataUrl:url,width,height};
+   }
+  }
+  throw new Error('Não foi possível reduzir a logo ao limite permitido. Use uma versão menor.');
+ }finally{URL.revokeObjectURL(objectUrl);}
+}
+async function loadProfileLogo(){
+ const area=document.getElementById('profile-institution-logo');if(!area||!approvedSession()||adminSession())return;
+ const uid=auth.currentUser.uid,token=++profileBrandToken;let managerConfirmed=false;
+ const valid=()=>token===profileBrandToken&&sameSession(uid)&&approvedSession()&&area.isConnected;
+ try{
+  const inst=await getManagedInstitution();if(!valid())return;managerConfirmed=true;
+  const snap=await getDocFromServer(brandingRef(inst.id));if(!valid())return;
+  const saved=snap.exists()?safeBrandLogo(snap.data().logoDataUrl):'';
+  area.hidden=false;area.innerHTML=`<h3>Logo institucional</h3><p>Identidade visual de <strong>${escapeHtml(inst.name)}</strong>. Aparecerá no painel e nos relatórios dos módulos integrados.</p>
+  <div class="institution-logo-preview"><img id="profile-logo-preview" alt="Prévia da logo" ${saved?`src="${escapeHtml(saved)}"`:'hidden'}><span id="profile-logo-empty" ${saved?'hidden':''}>Nenhuma logo cadastrada</span></div>
+  <label for="profile-logo-file" class="institution-logo-label">Selecionar imagem (PNG, JPG ou WebP, até 8 MB)</label>
+  <input type="file" id="profile-logo-file" accept="image/png,image/jpeg,image/webp">
+  <div class="institution-logo-actions"><button type="button" class="app-action" id="profile-logo-save" disabled>Enviar logo</button><button type="button" class="app-action secondary" id="profile-logo-remove" ${saved?'':'disabled'}>Remover logo</button></div>
+  <p id="profile-logo-feedback" role="status" class="muted"></p>`;
+  const file=area.querySelector('#profile-logo-file'),preview=area.querySelector('#profile-logo-preview'),empty=area.querySelector('#profile-logo-empty'),save=area.querySelector('#profile-logo-save'),remove=area.querySelector('#profile-logo-remove'),feedback=area.querySelector('#profile-logo-feedback');
+  let prepared=null,selection=0,working=false;
+  const state=(message)=>{feedback.textContent=message;save.disabled=working||!prepared;remove.disabled=working||!saved;file.disabled=working;};
+  file.onchange=async()=>{
+   const n=++selection;prepared=null;working=true;state('Preparando a imagem...');
+   try{
+    const result=await prepareInstitutionLogo(file.files?.[0]);if(!valid()||n!==selection)return;
+    prepared=result;preview.src=result.logoDataUrl;preview.hidden=false;empty.hidden=true;feedback.textContent='Prévia pronta. Clique em Enviar logo para salvar.';
+   }catch(error){if(!valid()||n!==selection)return;feedback.textContent=error.message;preview.hidden=!saved;empty.hidden=!!saved;if(saved)preview.src=saved;else preview.removeAttribute('src');}
+   finally{if(valid()&&n===selection){working=false;state(feedback.textContent);}}
+  };
+  save.onclick=async()=>{
+   if(!prepared||working||!valid())return;
+   working=true;const data=prepared;state('Salvando logo...');
+   try{
+    const latest=await getManagedInstitution();if(!valid()||latest.id!==inst.id)throw new Error('O contexto institucional mudou.');
+    await setDoc(brandingRef(inst.id),{institutionId:inst.id,...data,updatedAt:serverTimestamp(),updatedBy:uid});
+    if(!valid())return;toast('Logo institucional salva.');await loadProfileLogo();if(sameSession(uid))loadDashboardBranding(uid);
+   }catch(error){if(valid()){working=false;state('Não foi possível salvar: '+(error.message||'verifique as permissões.'));}}
+  };
+  remove.onclick=async()=>{
+   if(!valid()||working||!saved||!confirm('Remover a logo institucional? A marca SABERIA será mantida.'))return;
+   working=true;state('Removendo logo...');
+   try{
+    const latest=await getManagedInstitution();if(!valid()||latest.id!==inst.id)throw new Error('O contexto institucional mudou.');
+    await deleteDoc(brandingRef(inst.id));if(!valid())return;toast('Logo institucional removida.');await loadProfileLogo();if(sameSession(uid))loadDashboardBranding(uid);
+   }catch(error){if(valid()){working=false;state('Não foi possível remover: '+(error.message||'verifique as permissões.'));}}
+  };
+ }catch(error){
+  // Não apresenta controles a usuários sem designação institucional confirmada.
+  if(valid()&&managerConfirmed){area.hidden=false;area.textContent='Não foi possível consultar a logo institucional. Atualize a página.';}
+ }
+}
 
 // O link direto do módulo regressa à página principal com esta intenção.
 let pendingHorarios=new URLSearchParams(window.location.search).get('modulo')==='horarios';
@@ -310,7 +458,7 @@ function openHorarios(){
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- frame.src='./horarios/?integrado=11';host.appendChild(frame);document.body.appendChild(host);
+ frame.src='./horarios/?integrado=12';host.appendChild(frame);document.body.appendChild(host);
  return true;
 }
 function openHorariosEntry(){
@@ -337,6 +485,28 @@ function officialScheduleData(data){
  spaces:select(data.spaces||[],'spaceId',['id','name','type']),
  days:data.days.slice(),slots:pick(data.slots,['name','start','end','break','shift']),lessons};
 }
+function periodRoot(id){return doc(db,'institution_schedule_periods',id);}
+function periodRef(id,key){return doc(db,'institution_schedule_periods',id,'periods',key);}
+function draftsRef(id,key){return doc(db,'institution_schedule_periods',id,'periods',key,'draft','current');}
+function revisionRef(id,key,rev){return doc(db,'institution_schedule_periods',id,'periods',key,'revisions',rev);}
+function periodCollection(id){return collection(db,'institution_schedule_periods',id,'periods');}
+function cleanPeriod(input){
+ const name=String(input.name||'').trim(),startDate=String(input.startDate||''),endDate=String(input.endDate||'');
+ if(!name||name.length>80)throw new Error('Informe um nome de período de até 80 caracteres.');
+ for(const date of [startDate,endDate])if(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error('Data inválida.');
+ if(startDate&&endDate&&startDate>endDate)throw new Error('A data final deve ser posterior ou igual à inicial.');
+ const key='p_'+name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,100);
+ if(key==='p_')throw new Error('O nome do período precisa conter letras ou números.');
+ return {key,name,startDate,endDate};
+}
+function periodMetadata(input,uid){
+ return {name:input.name,startDate:input.startDate,endDate:input.endDate,status:'aberto',revision:0,revisionId:'',
+ publicationStatus:'nenhum',publishedAt:null,publishedBy:null,sourceUpdatedAt:null,withdrawnAt:null,withdrawnBy:null,createdAt:serverTimestamp(),createdBy:uid};
+}
+function v12Draft(payload,uid){
+ return {data:JSON.parse(JSON.stringify(payload)),updatedAt:serverTimestamp(),updatedBy:uid};
+}
+
 window.getSaberiaHorariosSession=function(requester){
  if(!horariosFrame||requester!==horariosFrame.contentWindow||!auth.currentUser||
     auth.currentUser.uid!==horariosSessionUid||!approvedSession())return null;
@@ -357,48 +527,128 @@ window.getSaberiaHorariosSession=function(requester){
   },
   profile(){return get('users',uid);},
   institution(id){return get('institutions',id);},
+  branding(id){assertSession();return getDocFromServer(brandingRef(id));},
+  preferredInstitution(){assertSession();return dashboardBrandId;},
+  selectBrandInstitution(id){assertSession();if(brandChoices.some(x=>x.id===id))renderDashboardBrandChoice(id,uid,brandLoadToken);},
   approvedInstitutions(){if(!adminSession())throw new Error('Consulta global restrita.');return find('institutions',where('status','==','aprovado'));},
   memberships(){return find('institution_memberships',where('userId','==',uid),where('status','==','ativo'));},
   managerScope(){return get('institution_manager_scopes',uid);},
-  schedule(id){return get('institution_schedules',id);},
-  scheduleFromServer(id){assertSession();return getDocFromServer(doc(db,'institution_schedules',id));},
-  watchPublication(id,onData,onError){
-   assertSession();
-   if(horariosPublicationUnsubscribe)horariosPublicationUnsubscribe();
-   const unsub=onSnapshot(doc(db,'institution_schedule_publications',id),{includeMetadataChanges:true},snap=>{
-    try{assertSession();onData(snap.metadata.fromCache||snap.metadata.hasPendingWrites?null:snap);}
-    catch(error){onError(error);}
-   },error=>onError(error));
-   horariosPublicationUnsubscribe=unsub;
-   return ()=>{unsub();if(horariosPublicationUnsubscribe===unsub)horariosPublicationUnsubscribe=null;};
-  },
-  async publishSchedule(id,period,expectedSource,expectedRevision){
-   assertSession();
-   period=String(period).trim();
-   if(!period||period.length>80)throw new Error('Informe o período letivo (até 80 caracteres).');
-   const draftRef=doc(db,'institution_schedules',id),pubRef=doc(db,'institution_schedule_publications',id);
+  periodIndex(id){assertSession();return getDocFromServer(periodRoot(id));},
+  periods(id,manager){assertSession();const c=periodCollection(id);return getDocsFromServer(manager?c:query(c,where('publicationStatus','==','publicado')));},
+  legacyPublication(id){assertSession();return getDocFromServer(doc(db,'institution_schedule_publications',id));},
+  async migratePeriods(id,input,seed){
+   assertSession();const clean=cleanPeriod(input),key=clean.key;
+   const marker=periodRoot(id),meta=periodRef(id,key),oldDraft=doc(db,'institution_schedules',id),oldPub=doc(db,'institution_schedule_publications',id);
    return runTransaction(db,async tx=>{
     assertSession();
-    const draft=await tx.get(draftRef),pub=await tx.get(pubRef);
-    const source=draft.exists()?draft.data():null,stamp=source?.updatedAt;
-    if(!stamp||stamp.seconds!==expectedSource.seconds||stamp.nanoseconds!==expectedSource.nanoseconds)
-     throw new Error('O rascunho mudou no Firestore. Reabra a instituição e confira a grade.');
-    const rev=pub.exists()?pub.data().revision:0;
-    if(rev!==expectedRevision)throw new Error('A publicação foi alterada. Atualize e confira a versão vigente.');
-    tx.set(pubRef,{institutionId:id,status:'publicado',revision:rev+1,period,publishedBy:uid,
-      publishedAt:serverTimestamp(),sourceUpdatedAt:stamp,data:officialScheduleData(source.data)});
-    return rev+1;
+    const existing=await tx.get(marker),draft=await tx.get(oldDraft),publication=await tx.get(oldPub),target=await tx.get(meta);
+    if(existing.exists()||target.exists())throw new Error('Os períodos já foram inicializados. Recarregue a instituição.');
+    const p=publication.exists()?publication.data():null;
+    if(p?.period&&p.period.trim()!==clean.name)throw new Error('Use o período da publicação existente: '+p.period);
+    const m=periodMetadata(clean,uid);
+    if(p){
+     Object.assign(m,{revision:p.revision,publicationStatus:p.status,publishedAt:p.publishedAt,publishedBy:p.publishedBy,sourceUpdatedAt:p.sourceUpdatedAt,
+      withdrawnAt:p.withdrawnAt||null,withdrawnBy:p.withdrawnBy||null});
+     if(p.status==='publicado'){
+      m.revisionId='legacy';
+      tx.set(revisionRef(id,key,'legacy'),{revision:p.revision,period:clean.name,publishedAt:p.publishedAt,publishedBy:p.publishedBy,sourceUpdatedAt:p.sourceUpdatedAt,data:p.data});
+     }
+    }
+    tx.set(meta,m);
+    if(draft.exists()){
+     const d=draft.data();tx.set(draftsRef(id,key),{data:d.data,updatedAt:d.updatedAt,updatedBy:d.updatedBy});
+    }else tx.set(draftsRef(id,key),v12Draft(seed,uid));
+    tx.set(marker,{initialPeriodId:key,createdAt:serverTimestamp(),createdBy:uid});
+    return key;
    });
   },
-  async withdrawSchedule(id,expectedRevision){
-   assertSession();
-   const ref=doc(db,'institution_schedule_publications',id);
+  async createPeriod(id,input,sourceKey,seed){
+   assertSession();const clean=cleanPeriod(input),key=clean.key;
    return runTransaction(db,async tx=>{
     assertSession();
-    const snap=await tx.get(ref),p=snap.exists()?snap.data():null;
-    if(!p||p.status!=='publicado'||p.revision!==expectedRevision)throw new Error('A publicação foi alterada. Atualize e confira a versão vigente.');
-    tx.set(ref,{institutionId:id,status:'retirado',revision:p.revision,period:p.period,publishedBy:p.publishedBy,
-     publishedAt:p.publishedAt,sourceUpdatedAt:p.sourceUpdatedAt,withdrawnBy:uid,withdrawnAt:serverTimestamp()});
+    const marker=await tx.get(periodRoot(id)),target=await tx.get(periodRef(id,key));
+    if(!marker.exists())throw new Error('Inicialize os períodos antes de criar outros.');
+    if(target.exists())throw new Error('Já existe um período com esse nome.');
+    let data=seed;
+    if(sourceKey){
+     const source=await tx.get(draftsRef(id,sourceKey));
+     if(!source.exists())throw new Error('O rascunho do período de origem não foi localizado.');
+     data={...source.data().data,lessons:[]};delete data.selectedClassId;
+    }
+    tx.set(periodRef(id,key),periodMetadata(clean,uid));
+    tx.set(draftsRef(id,key),v12Draft(data,uid));
+    return key;
+   });
+  },
+  async setPeriodDates(id,key,startDate,endDate){
+   assertSession();
+   return runTransaction(db,async tx=>{
+    assertSession();const ref=periodRef(id,key),snap=await tx.get(ref);
+    if(!snap.exists())throw new Error('Período não localizado.');
+    const clean=cleanPeriod({name:snap.data().name,startDate,endDate});
+    tx.update(ref,{startDate:clean.startDate,endDate:clean.endDate});
+   });
+  },
+  async setPeriodStatus(id,key,status){
+   assertSession();
+   if(!['aberto','encerrado'].includes(status))throw new Error('Situação inválida.');
+   return runTransaction(db,async tx=>{
+    assertSession();const ref=periodRef(id,key),snap=await tx.get(ref);
+    if(!snap.exists())throw new Error('Período não localizado.');
+    tx.update(ref,{status});return status;
+   });
+  },
+  history(id,key){assertSession();return getDocsFromServer(collection(db,'institution_schedule_periods',id,'periods',key,'revisions'));},
+  schedule(id,key){assertSession();return key?getDocFromServer(draftsRef(id,key)):getDocFromServer(doc(db,'institution_schedules',id));},
+  scheduleFromServer(id,key){assertSession();return getDocFromServer(key?draftsRef(id,key):doc(db,'institution_schedules',id));},
+  watchPublication(id,key,onData,onError){
+   assertSession();
+   if(horariosPublicationUnsubscribe)horariosPublicationUnsubscribe();
+   let seq=0,closed=false;
+   const ref=key?periodRef(id,key):doc(db,'institution_schedule_publications',id);
+   const unsub=onSnapshot(ref,{includeMetadataChanges:true},async snap=>{
+    const token=++seq;
+    const valid=()=>!closed&&token===seq;
+    try{
+     assertSession();
+     if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){onData(null);return;}
+     if(!key||!snap.exists()){onData(snap);return;}
+     const meta=snap.data();
+     if(meta.publicationStatus!=='publicado'){
+      onData({exists:()=>meta.revision>0,data:()=>({...meta,status:meta.publicationStatus,period:meta.name})});return;
+     }
+     onData(null);
+     const rev=await getDocFromServer(revisionRef(id,key,meta.revisionId));
+     if(!valid())return;assertSession();
+     if(!rev.exists()||rev.data().revision!==meta.revision)throw new Error('Revisão oficial indisponível.');
+     onData({exists:()=>true,data:()=>({...rev.data(),status:'publicado',revisionId:meta.revisionId})});
+    }catch(error){if(valid())onError(error);}
+   },error=>{if(!closed){++seq;onError(error);}});
+   const stop=()=>{closed=true;++seq;unsub();if(horariosPublicationUnsubscribe===stop)horariosPublicationUnsubscribe=null;};
+   horariosPublicationUnsubscribe=stop;
+   return stop;
+  },
+  async publishSchedule(id,key,expectedSource,expectedRevision,expectedStatus){
+   assertSession();const meta=periodRef(id,key),draftRef=draftsRef(id,key),revKey='r_'+crypto.randomUUID();
+   return runTransaction(db,async tx=>{
+    assertSession();const draft=await tx.get(draftRef),period=await tx.get(meta);
+    const source=draft.exists()?draft.data():null,stamp=source?.updatedAt,m=period.exists()?period.data():null;
+    if(!m||m.status!=='aberto')throw new Error('O período está encerrado ou não existe.');
+    if(!stamp||stamp.seconds!==expectedSource.seconds||stamp.nanoseconds!==expectedSource.nanoseconds)
+     throw new Error('O rascunho mudou no Firestore. Reabra o período e confira a grade.');
+    if(m.revision!==expectedRevision||(expectedStatus&&m.publicationStatus!==expectedStatus))throw new Error('A publicação foi alterada. Atualize e confira a versão vigente.');
+    const rev=m.revision+1;
+    tx.set(revisionRef(id,key,revKey),{revision:rev,period:m.name,publishedAt:serverTimestamp(),publishedBy:uid,sourceUpdatedAt:stamp,data:officialScheduleData(source.data)});
+    tx.update(meta,{revision:rev,revisionId:revKey,publicationStatus:'publicado',publishedAt:serverTimestamp(),publishedBy:uid,sourceUpdatedAt:stamp,withdrawnAt:null,withdrawnBy:null});
+    return rev;
+   });
+  },
+  async withdrawSchedule(id,key,expectedRevision){
+   assertSession();const ref=periodRef(id,key);
+   return runTransaction(db,async tx=>{
+    assertSession();const snap=await tx.get(ref),p=snap.exists()?snap.data():null;
+    if(!p||p.status!=='aberto'||p.publicationStatus!=='publicado'||p.revision!==expectedRevision)throw new Error('A publicação foi alterada ou o período está encerrado.');
+    tx.update(ref,{publicationStatus:'retirado',withdrawnAt:serverTimestamp(),withdrawnBy:uid});
    });
   },
   async setAccess(institutionId,membershipId,memberRole){
@@ -406,12 +656,10 @@ window.getSaberiaHorariosSession=function(requester){
    return setDoc(doc(db,'institution_schedule_access',institutionId+'_'+uid),
     {institutionId,userId:uid,membershipId,memberRole,status:'ativo',updatedAt:serverTimestamp()},{merge:true});
   },
-  async saveSchedule(institutionId,payload){
+  async saveSchedule(institutionId,payload,key){
    assertSession();
-   // A conversão produz um objeto do contexto principal e elimina problemas entre janelas.
-   const data=JSON.parse(JSON.stringify(payload));
-   return setDoc(doc(db,'institution_schedules',institutionId),
-    {institutionId,data,updatedAt:serverTimestamp(),updatedBy:uid},{merge:true});
+   if(!key)throw new Error('Selecione um período letivo antes de alterar a grade.');
+   return setDoc(draftsRef(institutionId,key),v12Draft(payload,uid));
   },
   back(){assertSession();closeHorarios();showAppHome();},
   async logout(){assertSession();closeHorarios();await window.firebaseLogout();}
@@ -573,7 +821,7 @@ function renderDashboard(user,profile){
  document.getElementById('admin-nav').style.display=profile.role==='admin_geral'?'block':'none';
  document.getElementById('institution-manager-nav').style.display='none';
  if(profile.role!=='admin_geral') checkInstitutionManagerAccess(user.uid);
- showAppHome();
+ showAppHome();loadDashboardBranding(user.uid);
  if(pendingHorarios)openHorarios();
 }
 function appHomeMarkup(){
@@ -602,7 +850,7 @@ function openAppModule(id){
 function showAppSection(section){
  if(section==='perfil'){
  document.getElementById('app-page-title').textContent='Meu perfil';
- document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><h2>Meu perfil</h2><p>Informações da sua conta SABERIA.</p><p><strong>Nome:</strong> ${escapeHtml(currentProfile?.name||'')}</p><p><strong>E-mail:</strong> ${escapeHtml(auth.currentUser?.email||'')}</p><p><strong>Perfil:</strong> ${escapeHtml(currentProfile?.perfil||'')}</p><p><strong>Situação:</strong> ${escapeHtml(currentProfile?.status||'')}</p><p><strong>Tipo de acesso:</strong> ${escapeHtml(currentProfile?.role||'usuario')}</p><button class="app-action" style="margin-top:14px" onclick="loadMyInstitutionInvitations()">Convites institucionais</button><button class="app-action" style="margin-top:14px" onclick="showInstitutionRequest()">Solicitar cadastro de instituição</button></div>`;setActiveNav(2);
+ document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><h2>Meu perfil</h2><p>Informações da sua conta SABERIA.</p><p><strong>Nome:</strong> ${escapeHtml(currentProfile?.name||'')}</p><p><strong>E-mail:</strong> ${escapeHtml(auth.currentUser?.email||'')}</p><p><strong>Perfil:</strong> ${escapeHtml(currentProfile?.perfil||'')}</p><p><strong>Situação:</strong> ${escapeHtml(currentProfile?.status||'')}</p><p><strong>Tipo de acesso:</strong> ${escapeHtml(currentProfile?.role||'usuario')}</p><button class="app-action" style="margin-top:14px" onclick="loadMyInstitutionInvitations()">Convites institucionais</button><button class="app-action" style="margin-top:14px" onclick="showInstitutionRequest()">Solicitar cadastro de instituição</button><section id="profile-institution-logo" hidden></section></div>`;setActiveNav(2);loadProfileLogo();
  }
 }
 function showAdminPanel(){
@@ -921,7 +1169,7 @@ window.acceptInstitutionInvitation=async function(id){
   batch.update(invRef,{status:'aceito',acceptedAt:serverTimestamp(),acceptedBy:auth.currentUser.uid});
   await batch.commit();
   toast('Convite aceito! Seu vínculo institucional está ativo.');
-  await loadMyInstitutionInvitations();
+  await loadMyInstitutionInvitations();if(approvedSession())loadDashboardBranding(auth.currentUser.uid);
  }catch(error){
   console.error('Erro ao aceitar convite:',error);
   const message=error?.code==='permission-denied'?'O Firebase recusou uma das gravações. Confira se as regras atuais do Firestore foram publicadas.':(error.message||'Não foi possível aceitar o convite.');
