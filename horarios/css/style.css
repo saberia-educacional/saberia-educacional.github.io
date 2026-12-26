@@ -30,3 +30,16 @@ button:disabled{cursor:not-allowed;opacity:.55;transform:none!important}.form-er
 .planning-section{margin-top:14px}.planning-note{font-size:12px;line-height:1.6;color:#647188}.planning-scroll{overflow:auto;max-width:100%;margin-top:12px;border:1px solid var(--line);border-radius:9px}.planning-scroll .data-table{min-width:550px}.planning-scroll .data-table td,.planning-scroll .data-table th{vertical-align:top;line-height:1.45}.planning-scroll .data-table small{display:block;font-size:10px;color:#647188;margin-top:4px}.planning-stats{margin:12px 0}.planning-stats .stat-card{padding:12px 14px;box-shadow:none}.planning-stats .stat-value{font-size:23px}.load-warning{color:#a63d4b;font-weight:700}.availability-grid td{text-align:center}.availability-grid th{white-space:nowrap}.availability-cell{display:grid;justify-items:center;gap:4px;font-size:10px;color:#53637a;min-width:65px}.availability-cell input{width:17px;height:17px;accent-color:#a83232}.availability-cell:has(input:checked){color:#a83232;font-weight:700}.shift-blocked{background:#f2f4f7;color:#9aa5b5;padding:4px;border-radius:5px}.preview-grid th,.preview-grid td{min-width:95px}.preview-grid td{background:#f8faff}.preview-grid td strong{font-weight:700;color:#24466c}.actions{flex-wrap:wrap}.read-only [data-plan],.read-only [data-availability]{display:none!important}#editDialog:has(.availability-grid){width:min(940px,calc(100% - 25px))}#editDialog .availability-grid{min-width:0}#editDialog .availability-grid td,#editDialog .availability-grid th{padding:8px}.toast{white-space:pre-line;max-width:min(600px,calc(100vw - 40px));max-height:50vh;overflow:auto}
 @media(max-width:700px){.planning-scroll .data-table{min-width:520px}.planning-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .planning-error{white-space:pre-line}
+
+
+/* Legibilidade da grade: ajuste visual, sem alterar os dados das aulas. */
+.lesson{font-size:11px}
+.lesson strong{font-size:12px}
+.lesson small{font-size:9.33px}
+@media print{
+  .lesson{
+    border-left-width:5px;
+    -webkit-print-color-adjust:exact;
+    print-color-adjust:exact;
+  }
+}
