@@ -13,7 +13,7 @@
  --white:#fff;--line:#E3EAF2;--pale-blue:#E8EFF7;--shadow:0 12px 35px rgba(23,61,105,.09);
  --radius:20px;
 }
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font-family:"Open Sans",Arial,sans-serif;line-height:1.55}
+*{box-sizing:border-box}html{scroll-behavior:smooth;overflow-x:hidden}body{margin:0;overflow-x:hidden;background:var(--bg);color:var(--text);font-family:"Open Sans",Arial,sans-serif;line-height:1.55}
 button,input,select,textarea{font:inherit}button,a{ -webkit-tap-highlight-color:transparent}
 a{color:inherit;text-decoration:none}.container{width:min(1180px,calc(100% - 40px));margin:auto}
 .topbar{background:var(--navy);color:#eaf2fb;font-size:.82rem;padding:8px 0}.topbar .container{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -75,7 +75,7 @@ footer{background:#102e50;color:#d8e5f1;padding:48px 0 20px}.footer-grid{display
 .brand-image{display:flex;flex-direction:column;align-items:flex-start;gap:2px;line-height:1;min-width:0;}
 .brand-image img{width:218px;max-width:42vw;height:42px;object-fit:contain;object-position:left center;}
 .brand-tagline{font-size:9px;line-height:1.25;letter-spacing:.05px;color:#52657a;font-weight:600;padding-left:5px;white-space:nowrap;}
-#app-dashboard{position:fixed;inset:0;z-index:9998;background:#f5f8fc;display:none;overflow:auto;color:#263445;font-family:'Open Sans',Arial,sans-serif;}
+body.app-dashboard-open{overflow:hidden!important}#app-dashboard{position:fixed;inset:0;z-index:9998;background:#f5f8fc;display:none;overflow-y:auto;overflow-x:hidden;color:#263445;font-family:'Open Sans',Arial,sans-serif;}
 #app-dashboard.active{display:block}
 .app-layout{min-height:100vh;display:grid;grid-template-columns:260px minmax(0,1fr)}
 .app-sidebar{background:#173d69;color:white;padding:24px 18px;display:flex;flex-direction:column;gap:22px;}
@@ -236,7 +236,7 @@ footer{background:#102e50;color:#d8e5f1;padding:48px 0 20px}.footer-grid{display
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
-import { getFirestore, doc, setDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getFirestore, doc, setDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC-G_nI4NRieh7jYUfAsjVmu5Ls9Gl7olQ",
@@ -316,14 +316,14 @@ window.firebaseResetPassword=async function(){
  try{await sendPasswordResetEmail(auth,email);authMessage('Enviamos um link de recuperação para seu e-mail. Verifique também a caixa de spam.');}
  catch(error){authMessage(friendlyAuthError(error),true);}
 };
-window.firebaseLogout=async function(){try{await signOut(auth);currentProfile=null;document.getElementById('app-dashboard').classList.remove('active');closeModal();toast('Você saiu da sua conta.');}catch(error){toast(friendlyAuthError(error));}};
+window.firebaseLogout=async function(){try{await signOut(auth);currentProfile=null;document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');closeModal();toast('Você saiu da sua conta.');}catch(error){toast(friendlyAuthError(error));}};
 function escapeHtml(value=''){return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function renderAccount(user,profile){
  const status=profile?.status||'pendente';
  if(status==='aprovado'){
   closeModal();renderDashboard(user,profile);return;
  }
- document.getElementById('app-dashboard').classList.remove('active');
+ document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');
  const statusText=status==='bloqueado'?'Acesso suspenso':'Cadastro recebido — aguardando validação';
  document.getElementById('modal-content').innerHTML=`<div class="kicker">Conta SABERIA</div><h2 id="modal-title">Olá, ${escapeHtml(profile?.name||user.displayName||'usuário')}!</h2><p>${escapeHtml(user.email||'')}</p><div class="notice">${statusText}. Seu perfil atual é <strong>${escapeHtml(profile?.perfil||'Não informado')}</strong>. Aguarde a liberação do acesso.</div><p><strong>Tipo de conta:</strong> ${escapeHtml(profile?.role||'usuario')}</p><button class="btn btn-outline" onclick="firebaseLogout()">Sair da conta</button>`;
  showModal();
@@ -331,7 +331,7 @@ function renderAccount(user,profile){
 function renderDashboard(user,profile){
  if(!profile||profile.status!=='aprovado'){renderAccount(user,profile||{});return;}
  closeModal();
- const dash=document.getElementById('app-dashboard');dash.classList.add('active');
+ const dash=document.getElementById('app-dashboard');dash.classList.add('active');document.body.classList.add('app-dashboard-open');
  const name=profile.name||user.displayName||'Usuário';
  document.getElementById('app-user-name').textContent=name;
  document.getElementById('app-user-role').textContent=profile.role==='admin_geral'?'Administrador geral':(profile.perfil||'Membro SABERIA');
@@ -558,7 +558,7 @@ window.loadInstitutionManagerPanel=async function(){
   const members=memberSnap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.userName||'').localeCompare(String(b.userName||''),'pt-BR'));
   window.saberiaManagerInstitution=inst;window.saberiaManagerMembers=members;
   const rows=members.map(m=>`<div class="inst-member-row"><span><strong>${escapeHtml(m.userName||'Usuário')}</strong><br><span style="color:#64748b">${escapeHtml(m.userEmail||'')} · ${escapeHtml(m.memberRole||'membro')} · <b>${m.status==='ativo'?'Ativo':'Inativo'}</b></span></span>${m.status==='ativo'?`<span style="display:flex;gap:6px;flex-wrap:wrap"><select id="mgr-role-${m.id}" style="padding:8px;border:1px solid #d7e0eb;border-radius:8px"><option value="professor" ${m.memberRole==='professor'?'selected':''}>Professor</option><option value="estudante" ${m.memberRole==='estudante'?'selected':''}>Estudante</option><option value="responsavel" ${m.memberRole==='responsavel'?'selected':''}>Responsável</option><option value="profissional" ${m.memberRole==='profissional'?'selected':''}>Profissional</option></select><button class="app-action" onclick="managerUpdateMember('${m.id}')">Salvar perfil</button>${m.userId!==auth.currentUser.uid?`<button class="app-action" style="background:#a83232" onclick="managerEndMembership('${m.id}')">Encerrar</button>`:''}</span>`:'<span style="color:#64748b;font-size:12px">Histórico preservado</span>'}</div>`).join('')||'<p style="color:#64748b">Nenhum vínculo registrado.</p>';
-  view.innerHTML=`<div class="app-content-panel"><div class="kicker">Área restrita ao gestor designado</div><h2>${escapeHtml(inst.name)}</h2><p>${escapeHtml(inst.type||'Instituição')} · ${escapeHtml(inst.city||'')} / ${escapeHtml(inst.state||'')}</p><div class="admin-grid"><div class="admin-tile"><strong>${members.filter(m=>m.status==='ativo').length}</strong><span>Membros ativos</span></div><div class="admin-tile"><strong>${members.filter(m=>m.status==='inativo').length}</strong><span>Vínculos encerrados</span></div></div><h3 style="margin-top:22px">Dados da instituição</h3><form class="inst-form" onsubmit="updateManagedInstitution(event)"><div class="field"><label>Nome</label><input id="mgr-inst-name" maxlength="140" required value="${escapeHtml(inst.name||'')}"></div><div class="field"><label>Tipo</label><input id="mgr-inst-type" maxlength="100" required value="${escapeHtml(inst.type||'')}"></div><div class="field"><label>Município</label><input id="mgr-inst-city" maxlength="80" required value="${escapeHtml(inst.city||'')}"></div><div class="field"><label>UF</label><input id="mgr-inst-state" maxlength="2" required value="${escapeHtml(inst.state||'')}"></div><div class="field"><label>Responsável</label><input id="mgr-inst-contact" maxlength="100" value="${escapeHtml(inst.contactName||'')}"></div><div class="field"><label>E-mail</label><input id="mgr-inst-email" type="email" maxlength="160" value="${escapeHtml(inst.contactEmail||'')}"></div><div class="field"><label>Telefone</label><input id="mgr-inst-phone" maxlength="30" value="${escapeHtml(inst.phone||'')}"></div><div class="field full"><label>Descrição</label><textarea id="mgr-inst-description" rows="2" maxlength="500">${escapeHtml(inst.description||'')}</textarea></div><div class="field full"><button class="app-action" type="submit">Salvar dados institucionais</button></div></form><h3 style="margin-top:22px">Convidar novo membro</h3><form class="inst-form" onsubmit="managerCreateInvitation(event)"><div class="field"><label for="mgr-invite-email">E-mail da pessoa</label><input id="mgr-invite-email" type="email" maxlength="160" required placeholder="pessoa@exemplo.com"></div><div class="field"><label for="mgr-invite-role">Perfil institucional</label><select id="mgr-invite-role" required><option value="professor">Professor</option><option value="estudante">Estudante</option><option value="responsavel">Responsável</option><option value="profissional">Profissional</option></select></div><div class="field full"><button class="app-action" type="submit">Criar convite</button></div></form><p style="font-size:12px;color:#64748b">O convite ficará disponível na conta SABERIA vinculada ao e-mail informado. O envio automático de e-mail ainda não está configurado.</p><h3 style="margin-top:22px">Convites enviados</h3><div id="mgr-invitations" class="inst-members">Carregando convites...</div><h3 style="margin-top:22px">Membros e histórico de vínculos</h3><div class="inst-members">${rows}</div><div class="app-notice" style="margin-top:16px">Você pode administrar somente os vínculos desta instituição. A aprovação geral, o bloqueio institucional e a designação de gestores continuam sob responsabilidade do administrador geral.</div><button class="app-action" style="margin-top:12px" onclick="loadInstitutionManagerPanel()">↻ Atualizar</button></div>`;
+  view.innerHTML=`<div class="app-content-panel"><div class="kicker">Área restrita ao gestor designado</div><h2>${escapeHtml(inst.name)}</h2><p>${escapeHtml(inst.type||'Instituição')} · ${escapeHtml(inst.city||'')} / ${escapeHtml(inst.state||'')}</p><div class="admin-grid"><div class="admin-tile"><strong>${members.filter(m=>m.status==='ativo').length}</strong><span>Membros ativos</span></div><div class="admin-tile"><strong>${members.filter(m=>m.status==='inativo').length}</strong><span>Vínculos encerrados</span></div></div><h3 style="margin-top:22px">Dados da instituição</h3><form class="inst-form" onsubmit="updateManagedInstitution(event)"><div class="field"><label>Nome</label><input id="mgr-inst-name" maxlength="140" required value="${escapeHtml(inst.name||'')}"></div><div class="field"><label>Tipo</label><input id="mgr-inst-type" maxlength="100" required value="${escapeHtml(inst.type||'')}"></div><div class="field"><label>Município</label><input id="mgr-inst-city" maxlength="80" required value="${escapeHtml(inst.city||'')}"></div><div class="field"><label>UF</label><input id="mgr-inst-state" maxlength="2" required value="${escapeHtml(inst.state||'')}"></div><div class="field"><label>Responsável</label><input id="mgr-inst-contact" maxlength="100" value="${escapeHtml(inst.contactName||'')}"></div><div class="field"><label>E-mail</label><input id="mgr-inst-email" type="email" maxlength="160" value="${escapeHtml(inst.contactEmail||'')}"></div><div class="field"><label>Telefone</label><input id="mgr-inst-phone" maxlength="30" value="${escapeHtml(inst.phone||'')}"></div><div class="field full"><label>Descrição</label><textarea id="mgr-inst-description" rows="2" maxlength="500">${escapeHtml(inst.description||'')}</textarea></div><div class="field full"><button class="app-action" type="submit">Salvar dados institucionais</button></div></form><h3 style="margin-top:22px">Convidar novo membro</h3><form class="inst-form" onsubmit="managerCreateInvitation(event)"><div class="field"><label for="mgr-invite-email">E-mail da pessoa</label><input id="mgr-invite-email" type="email" maxlength="160" required placeholder="pessoa@exemplo.com"></div><div class="field"><label for="mgr-invite-role">Perfil institucional</label><select id="mgr-invite-role" required><option value="professor">Professor</option><option value="estudante">Estudante</option><option value="responsavel">Responsável</option><option value="profissional">Profissional</option></select></div><div class="field full"><button class="app-action" type="submit">Criar convite</button></div></form><p style="font-size:12px;color:#64748b">O convite ficará disponível na conta SABERIA e será enviado por e-mail quando o serviço de envio estiver configurado no Firebase.</p><h3 style="margin-top:22px">Convites enviados</h3><div id="mgr-invitations" class="inst-members">Carregando convites...</div><h3 style="margin-top:22px">Membros e histórico de vínculos</h3><div class="inst-members">${rows}</div><div class="app-notice" style="margin-top:16px">Você pode administrar somente os vínculos desta instituição. A aprovação geral, o bloqueio institucional e a designação de gestores continuam sob responsabilidade do administrador geral.</div><button class="app-action" style="margin-top:12px" onclick="loadInstitutionManagerPanel()">↻ Atualizar</button></div>`;
   setActiveNav(4);await loadManagerInvitations();
  }catch(error){console.error('Erro na gestão institucional:',error);view.innerHTML=`<div class="app-notice"><strong>Não foi possível carregar a gestão.</strong><br>${escapeHtml(error.message||'Verifique as regras do Firestore.')}</div>`;}
 };
@@ -572,7 +572,15 @@ window.managerCreateInvitation=async function(event){
   if(!existing.empty){toast('Já existe um convite pendente para esse e-mail.');return;}
   const ref=doc(collection(db,'institution_invitations'));
   await setDoc(ref,{institutionId:inst.id,institutionName:inst.name,email,memberRole,status:'pendente',createdBy:auth.currentUser.uid,createdByName:currentProfile?.name||'',createdAt:serverTimestamp()});
-  document.getElementById('mgr-invite-email').value='';toast('Convite criado. A pessoa poderá aceitá-lo ao entrar na SABERIA.');await loadManagerInvitations();
+  // Fila compatível com a extensão oficial Firebase Trigger Email.
+  const mailRef=doc(collection(db,'mail'));
+  const inviter=escapeHtml(currentProfile?.name||'Gestor institucional');
+  const institution=escapeHtml(inst.name||'Instituição');
+  const roleLabel={professor:'Professor',estudante:'Estudante',responsavel:'Responsável',profissional:'Profissional'}[memberRole]||memberRole;
+  const safeRole=escapeHtml(roleLabel);
+  const link=location.origin+location.pathname;
+  await setDoc(mailRef,{to:email,invitationId:ref.id,message:{subject:`Convite para participar de ${inst.name} na SABERIA`,text:`Olá! ${currentProfile?.name||'O gestor institucional'} convidou você para participar da instituição ${inst.name} na plataforma SABERIA, com o perfil ${roleLabel}. Acesse ${link}, entre com este endereço de e-mail e consulte Convites institucionais para aceitar ou recusar.`,html:`<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#263445"><div style="background:#173D69;color:#fff;padding:22px;border-radius:12px 12px 0 0"><h1 style="margin:0;font-size:24px">SABERIA</h1><p style="margin:6px 0 0">Educação para todos. Possibilidades para cada um.</p></div><div style="padding:24px;border:1px solid #e3eaf2;border-top:0;border-radius:0 0 12px 12px"><h2>Você recebeu um convite!</h2><p>${inviter} convidou você para participar de <strong>${institution}</strong> na plataforma SABERIA.</p><p><strong>Perfil proposto:</strong> ${safeRole}</p><p>Para responder, acesse a plataforma com este endereço de e-mail e abra a opção <strong>Convites institucionais</strong>.</p><p><a href="${link}" style="display:inline-block;background:#19A88A;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Acessar SABERIA</a></p><p style="font-size:12px;color:#64748b">Se você não reconhece este convite, basta ignorar esta mensagem ou recusá-lo na plataforma.</p></div></div>`},invitationId:ref.id});
+  document.getElementById('mgr-invite-email').value='';toast('Convite criado. O e-mail foi colocado na fila de envio.');await loadManagerInvitations();
  }catch(error){console.error('Erro ao criar convite:',error);toast('Não foi possível criar o convite. Verifique as regras do Firestore.');}
 };
 window.loadManagerInvitations=async function(){
@@ -589,15 +597,33 @@ window.loadMyInstitutionInvitations=async function(){
  }catch(error){console.error(error);view.innerHTML='<div class="app-notice">Não foi possível consultar seus convites.</div>';}
 };
 window.acceptInstitutionInvitation=async function(id){
- try{const invRef=doc(db,'institution_invitations',id),invSnap=await getDoc(invRef);if(!invSnap.exists())throw new Error('Convite não encontrado.');const inv=invSnap.data();const email=String(auth.currentUser?.email||'').toLowerCase();if(inv.email!==email||inv.status!=='pendente')throw new Error('Este convite não está disponível para sua conta.');
+ try{
+  if(!auth.currentUser)throw new Error('Entre na sua conta para responder ao convite.');
+  const invRef=doc(db,'institution_invitations',id),invSnap=await getDoc(invRef);
+  if(!invSnap.exists())throw new Error('Convite não encontrado.');
+  const inv=invSnap.data(),email=String(auth.currentUser.email||'').trim().toLowerCase();
+  if(String(inv.email||'').trim().toLowerCase()!==email||inv.status!=='pendente')throw new Error('Este convite não está disponível para sua conta.');
   if(currentProfile?.status!=='aprovado')throw new Error('Sua conta precisa estar aprovada para aceitar um vínculo institucional.');
-  const instSnap=await getDoc(doc(db,'institutions',inv.institutionId));if(!instSnap.exists()||instSnap.data().status!=='aprovado')throw new Error('A instituição não está disponível.');
-  const membershipId=`${inv.institutionId}_${auth.currentUser.uid}`,memberRef=doc(db,'institution_memberships',membershipId),memberSnap=await getDoc(memberRef);const payload={institutionId:inv.institutionId,institutionName:inv.institutionName,userId:auth.currentUser.uid,userName:currentProfile?.name||auth.currentUser.displayName||'',userEmail:auth.currentUser.email,memberRole:inv.memberRole,status:'ativo',invitationId:id,updatedAt:serverTimestamp()};
-  if(memberSnap.exists())await updateDoc(memberRef,payload);else await setDoc(memberRef,{...payload,createdAt:serverTimestamp()});
-  await updateDoc(invRef,{status:'aceito',acceptedAt:serverTimestamp(),acceptedBy:auth.currentUser.uid});toast('Convite aceito! Seu vínculo institucional está ativo.');await loadMyInstitutionInvitations();
- }catch(error){console.error('Erro ao aceitar convite:',error);toast(error.message||'Não foi possível aceitar o convite.');}
+  const instRef=doc(db,'institutions',inv.institutionId),instSnap=await getDoc(instRef);
+  if(!instSnap.exists()||instSnap.data().status!=='aprovado')throw new Error('A instituição não está disponível.');
+  const membershipId=`${inv.institutionId}_${auth.currentUser.uid}`,memberRef=doc(db,'institution_memberships',membershipId),memberSnap=await getDoc(memberRef);
+  const batch=writeBatch(db);
+  if(memberSnap.exists()){
+   batch.update(memberRef,{status:'ativo',memberRole:inv.memberRole,invitationId:id,updatedAt:serverTimestamp()});
+  }else{
+   batch.set(memberRef,{institutionId:inv.institutionId,institutionName:inv.institutionName,userId:auth.currentUser.uid,userName:currentProfile?.name||auth.currentUser.displayName||'',userEmail:auth.currentUser.email,memberRole:inv.memberRole,status:'ativo',invitationId:id,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+  }
+  batch.update(invRef,{status:'aceito',acceptedAt:serverTimestamp(),acceptedBy:auth.currentUser.uid});
+  await batch.commit();
+  toast('Convite aceito! Seu vínculo institucional está ativo.');
+  await loadMyInstitutionInvitations();
+ }catch(error){
+  console.error('Erro ao aceitar convite:',error);
+  const message=error?.code==='permission-denied'?'O Firebase recusou a operação por regra de segurança. Publique as regras atualizadas que acompanham este HTML e tente novamente.':(error.message||'Não foi possível aceitar o convite.');
+  toast(message);
+ }
 };
-window.declineInstitutionInvitation=async function(id){try{const ref=doc(db,'institution_invitations',id);const snap=await getDoc(ref);if(!snap.exists()||snap.data().email!==String(auth.currentUser?.email||'').toLowerCase()||snap.data().status!=='pendente')throw new Error('Convite indisponível.');await updateDoc(ref,{status:'recusado',declinedAt:serverTimestamp()});toast('Convite recusado.');await loadMyInstitutionInvitations();}catch(error){console.error(error);toast(error.message||'Não foi possível recusar o convite.');}};
+window.declineInstitutionInvitation=async function(id){try{const ref=doc(db,'institution_invitations',id);const snap=await getDoc(ref);if(!snap.exists()||String(snap.data().email||'').trim().toLowerCase()!==String(auth.currentUser?.email||'').trim().toLowerCase()||snap.data().status!=='pendente')throw new Error('Convite indisponível.');await updateDoc(ref,{status:'recusado',declinedAt:serverTimestamp()});toast('Convite recusado.');await loadMyInstitutionInvitations();}catch(error){console.error(error);toast(error.message||'Não foi possível recusar o convite.');}};
 // Delegação de eventos para os botões renderizados dinamicamente na lista de convites.
 const invitationActionView=document.getElementById('app-view');
 if(invitationActionView && !invitationActionView.dataset.invitationActionsBound){
@@ -674,12 +700,12 @@ window.deactivateInstitutionMembership=async function(id){
  catch(error){console.error('Erro ao encerrar vínculo:',error);toast('Não foi possível encerrar o vínculo. Confira as regras do Firestore.');}
 };
 
-function showPublicSite(){document.getElementById('app-dashboard').classList.remove('active');window.scrollTo({top:0,behavior:'smooth'});}
+function showPublicSite(){document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');window.scrollTo({top:0,behavior:'smooth'});}
 Object.assign(window,{showAppHome,showAppModules,showAppSection,showAdminPanel,showPublicSite,openAppModule});
 window.addEventListener('hashchange',()=>{if(auth.currentUser&&currentProfile?.status==='aprovado')renderDashboard(auth.currentUser,currentProfile)});
 onAuthStateChanged(auth,async user=>{
  if(user){try{const snap=await getDoc(doc(db,'users',user.uid));currentProfile=snap.exists()?snap.data():null;renderAccount(user,currentProfile);}catch(error){console.error('Falha ao carregar perfil SABERIA:',error);toast('Não foi possível carregar seu perfil. Atualize a página.');}}
- else {currentProfile=null;document.getElementById('app-dashboard').classList.remove('active');}
+ else {currentProfile=null;document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');}
 });
 
 </script>
