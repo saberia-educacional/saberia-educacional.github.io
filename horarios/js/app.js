@@ -1,9 +1,9 @@
 import { defaults } from "./storage.js?v=6";
 import { renderView, slotRow } from "./views.js?v=6";
 import { bindSchedule } from "./schedule.js?v=2";
-import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=6";
-import { generatePlan, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues } from "./planner.js?v=6";
-import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=6";
+import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=8";
+import { generatePlan, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues } from "./planner.js?v=8";
+import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=8";
 // Usa a sessão única do documento principal; nenhuma nova instância do Auth.
 let portal=null;
 try{
