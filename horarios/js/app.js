@@ -2,31 +2,13 @@ import { defaults } from "./storage.js?v=2";
 import { renderView, slotRow } from "./views.js?v=2";
 import { bindSchedule } from "./schedule.js?v=2";
 import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=2";
-import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
-import {
-  getAuth, onAuthStateChanged, signInWithEmailAndPassword,
-  GoogleAuthProvider, signInWithPopup, signOut
-} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
-import {
-  getFirestore, doc, getDoc, getDocs, collection, query, where,
-  setDoc, serverTimestamp
-} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
-
-// Mesmo projeto Firebase já utilizado pelo SABERIA principal.
-const firebaseConfig = {
-  apiKey: "AIzaSyC-G_n4I4NRieh7jYUfAsjVmu5Ls9Gl7olQ",
-  authDomain: "saberia-e225b.firebaseapp.com",
-  projectId: "saberia-e225b",
-  storageBucket: "saberia-e225b.firebasestorage.app",
-  messagingSenderId: "174749912967",
-  appId: "1:174749912967:web:b1fa9432cff397db420d22",
-  measurementId: "G-WQQ1YH8TN1"
-};
-
-const firebaseApp = initializeApp(firebaseConfig);
-const auth = getAuth(firebaseApp);
-const db = getFirestore(firebaseApp);
-const googleProvider = new GoogleAuthProvider();
+// Usa a sessão única do documento principal; nenhuma nova instância do Auth.
+let portal=null;
+try{
+  if(window.parent!==window&&window.parent.location.origin===window.location.origin){
+    portal=window.parent.getSaberiaHorariosSession?.(window)||null;
+  }
+}catch(error){console.error("Sessão integrada indisponível:",error);}
 
 let currentUser = null;
 let userProfile = null;
@@ -56,13 +38,11 @@ function setSaveState(msg, error=false) {
   el.textContent = msg;
   el.classList.toggle("save-error", error);
 }
-function showGate(title, message, showLogin=false) {
+function showGate(title, message) {
   document.querySelector("#authGate").hidden = false;
   document.querySelector("#appShell").hidden = true;
   document.querySelector("#gateTitle").textContent = title;
   document.querySelector("#gateMessage").textContent = message;
-  document.querySelector("#loginForm").hidden = !showLogin;
-  document.querySelector("#googleLogin").hidden = !showLogin;
   document.querySelector("#gateLogout").hidden = !currentUser;
 }
 function showApplication() {
@@ -77,35 +57,31 @@ function friendlyAuthError(error) {
     "auth/wrong-password":"Senha incorreta.",
     "auth/too-many-requests":"Muitas tentativas. Aguarde alguns minutos e tente novamente.",
     "auth/popup-closed-by-user":"A janela de autenticação foi fechada.",
-    "auth/unauthorized-domain":"Este domínio ainda não está autorizado no Firebase Authentication."
+    "auth/unauthorized-domain":"Este domínio ainda não está autorizado no Firebase Authentication.",
+    "permission-denied":"O Firestore recusou a operação (permission-denied). Confira as regras do módulo Horários.",
+    "session-ended":"A sessão SABERIA foi encerrada. Volte à página principal."
   };
-  return messages[code] || error?.message || "Não foi possível concluir a operação.";
+  return messages[code] || (error?.message ? error.message+(code?" ("+code+")":"") : "Não foi possível concluir a operação.");
 }
 
-async function signInEmail(email, password) {
-  const button = document.querySelector("#loginSubmit");
-  button.disabled = true; button.textContent = "Entrando...";
-  try { await signInWithEmailAndPassword(auth, email.trim(), password); }
-  catch (error) { toast(friendlyAuthError(error), "error"); }
-  finally { button.disabled = false; button.textContent = "Entrar no SABERIA"; }
+function leaveModule(){
+  if(portal){try{portal.back();return;}catch(error){console.warn(error);}}
+  window.top.location.assign(new URL("../",window.location.href).href);
 }
-document.querySelector("#loginForm").addEventListener("submit", e => {
-  e.preventDefault();
-  signInEmail(document.querySelector("#loginEmail").value, document.querySelector("#loginPassword").value);
-});
-document.querySelector("#googleLogin").addEventListener("click", async () => {
-  try { await signInWithPopup(auth, googleProvider); }
-  catch (error) { toast(friendlyAuthError(error), "error"); }
-});
-document.querySelector("#gateLogout").addEventListener("click", () => signOut(auth));
-document.querySelector("#logoutBtn").addEventListener("click", () => signOut(auth));
+async function logoutPortal(){
+  try{if(portal)await portal.logout();else leaveModule();}
+  catch(error){toast(friendlyAuthError(error),"error");}
+}
+document.querySelectorAll("[data-back-saberia]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();leaveModule()}));
+document.querySelector("#gateLogout").addEventListener("click",logoutPortal);
+document.querySelector("#logoutBtn").addEventListener("click",logoutPortal);
 
 async function getUserInstitutions(user) {
   const result = [];
   const seen = new Set();
   const addInstitution = async (id, membership=null) => {
     if (!id || seen.has(id)) return null;
-    const snap = await getDoc(doc(db, "institutions", id));
+    const snap = await portal.institution(id);
     if (!snap.exists() || snap.data().status !== "aprovado") return null;
     seen.add(id);
     const institution={...snap.data(), id:snap.id, membershipId:membership?.id || null, memberRole:membership?.memberRole || null};
@@ -113,30 +89,19 @@ async function getUserInstitutions(user) {
   };
 
   if (userProfile?.role === "admin_geral") {
-    const q = query(collection(db,"institutions"), where("status","==","aprovado"));
-    const snaps = await getDocs(q);
+    const snaps = await portal.approvedInstitutions();
     snaps.forEach(s => { if (!seen.has(s.id)) { seen.add(s.id); result.push({id:s.id,...s.data(),isGlobalAdminView:true}); } });
   } else {
-    const membershipQuery = query(collection(db,"institution_memberships"), where("userId","==",user.uid), where("status","==","ativo"));
-    const membershipSnaps = await getDocs(membershipQuery);
+    const membershipSnaps = await portal.memberships();
     for (const membershipDoc of membershipSnaps.docs) {
       const membership = {id:membershipDoc.id,...membershipDoc.data()};
       let institution;
       try{institution=await addInstitution(membership.institutionId, membership);}catch(error){if(error.code==="permission-denied")continue;throw error;}
       if(!institution || institution.managerUserId===user.uid)continue;
       // Índice de autorização com ID previsível. As regras verificam o vínculo original.
-      const accessId = `${membership.institutionId}_${user.uid}`;
-      await setDoc(doc(db,"institution_schedule_access",accessId), {
-        institutionId:membership.institutionId,
-        userId:user.uid,
-        membershipId:membership.id,
-        memberRole:membership.memberRole,
-        status:"ativo",
-        updatedAt:serverTimestamp()
-      }, {merge:true});
+      await portal.setAccess(membership.institutionId,membership.id,membership.memberRole);
     }
-    const managedQuery = query(collection(db,"institutions"), where("managerUserId","==",user.uid), where("status","==","aprovado"));
-    const managedSnaps = await getDocs(managedQuery);
+    const managedSnaps = await portal.managedInstitutions();
     managedSnaps.forEach(s => {
       if (!seen.has(s.id)) { seen.add(s.id); result.push({id:s.id,...s.data(),isInstitutionManager:true}); }
     });
@@ -158,7 +123,7 @@ async function initializeUser(user) {
   ++loadSerial;
   busy=false;
   try {
-    const profileSnap = await getDoc(doc(db,"users",user.uid));
+    const profileSnap = await portal.profile();
     if(session!==sessionSerial)return;
     if (!profileSnap.exists()) {
       showGate("Cadastro não localizado", "Sua conta está autenticada, mas não encontramos seu cadastro no SABERIA. Entre em contato com o Administrador Geral.");
@@ -182,7 +147,7 @@ async function initializeUser(user) {
   } catch (error) {
     if(session!==sessionSerial)return;
     console.error("Falha ao inicializar o SABERIA HORÁRIOS:", error);
-    showGate("Não foi possível carregar seus dados", `${friendlyAuthError(error)} Atualize a página. Se o problema continuar, confira as regras do Firestore.`);
+    showGate("Sessão reconhecida. Falha ao verificar acesso", `${friendlyAuthError(error)} Volte à página principal e tente novamente.`);
   }
 }
 
@@ -209,7 +174,7 @@ async function selectInstitution(institutionId) {
   setSaveState("● Carregando dados...");
   root.innerHTML='<div class="notice">Carregando os horários da instituição…</div>';
   try {
-    const scheduleSnap=await getDoc(doc(db,"institution_schedules",institutionId));
+    const scheduleSnap=await portal.schedule(institutionId);
     if(serial!==loadSerial||session!==sessionSerial)return;
     if(scheduleSnap.exists()){
       state={...defaults(),...(scheduleSnap.data().data||{})};
@@ -248,7 +213,7 @@ async function commit(change,successMessage){
     const payload=JSON.parse(JSON.stringify(state));
     setSaveState("● Salvando na nuvem...");
     root.querySelectorAll("button,input,select").forEach(el=>el.disabled=true);
-    await setDoc(doc(db,"institution_schedules",institutionId),{institutionId,data:payload,updatedAt:serverTimestamp(),updatedBy:uid},{merge:true});
+    await portal.saveSchedule(institutionId,payload);
     if(session!==sessionSerial||serial!==loadSerial)return false;
     setSaveState("● Salvo no Firestore");
     if(successMessage)toast(successMessage);
@@ -449,13 +414,16 @@ dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault()});
 dialog.addEventListener("close",()=>{editing=null});
 dialog.addEventListener("click",e=>{if(e.target===dialog&&!busy)dialog.close()});
 
-onAuthStateChanged(auth, user=>{
+if(!portal){
+  showGate("Abra o Horários pelo SABERIA","A sessão integrada não está disponível. Volte à página principal e acesse Horários pelo menu. Confira se os dois arquivos novos foram publicados.");
+}else try{portal.subscribe(user=>{
   if(user) initializeUser(user);
   else {
     ++sessionSerial;++loadSerial;busy=false;
     if(dialog.open)dialog.close();editing=null;state=defaults();root.innerHTML="";
     currentUser=null;userProfile=null;institutions=[];activeInstitution=null;canEdit=false;
     document.body.classList.remove("read-only");
-    showGate("Entre no SABERIA HORÁRIOS","Use a mesma conta aprovada no SABERIA. O acesso depende de aprovação do Administrador Geral e de vínculo institucional ativo.",true);
+    showGate("Sessão finalizada","Volte ao SABERIA e entre novamente pela página principal.");
   }
 });
+}catch(error){showGate("Sessão indisponível",friendlyAuthError(error));}
