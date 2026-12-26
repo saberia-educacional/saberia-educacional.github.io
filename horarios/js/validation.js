@@ -1,9 +1,19 @@
-export function validate(s){const issues=[];const get=(arr,id)=>arr.find(x=>x.id===id);for(const l of s.lessons){const c=get(s.classes,l.classId),t=get(s.teachers,l.teacherId),sub=get(s.subjects,l.subjectId);if(!c||!t||!sub)issues.push({id:l.id,message:"Aula com cadastro relacionado ausente."});if(!s.days[l.day]||!s.slots[l.slot])issues.push({id:l.id,message:"Aula fora dos dias ou períodos configurados."});const same=s.lessons.filter(x=>x.id!==l.id&&x.day===l.day&&slotsOverlap(s.slots[x.slot],s.slots[l.slot]));if(same.some(x=>x.classId===l.classId))issues.push({id:l.id,message:`Conflito: ${c?.name||"Turma"} possui mais de uma aula simultânea.`});if(same.some(x=>x.teacherId===l.teacherId))issues.push({id:l.id,message:`Conflito: ${t?.name||"Professor"} está em duas turmas simultaneamente.`});if(s.slots[l.slot]?.break)issues.push({id:l.id,message:"Aula alocada durante intervalo."});}
-for(const t of s.teachers){const count=s.lessons.filter(l=>l.teacherId===t.id).length;if(t.workload&&count>+t.workload)issues.push({id:null,message:`${t.name}: carga alocada (${count}) supera a cadastrada (${t.workload}).`})}
-for(const c of s.classes)for(const sub of s.subjects){const count=s.lessons.filter(l=>l.classId===c.id&&l.subjectId===sub.id).length;if(sub.workload&&count!==+sub.workload)issues.push({id:null,message:`${c.name} — ${sub.name}: ${count}/${sub.workload} aulas previstas.`})}
-return issues}
-
-
+import { hardIssues, inspectCurriculum, lessonKey, shiftName, slotShift } from "./planner.js?v=6";
+export function validate(s){
+ const explicit=Array.isArray(s.curriculum);
+ const rows=explicit?s.curriculum:[];
+ const issues=hardIssues(s,s.lessons,rows,{requireCurriculum:explicit});
+ if(!explicit&&s.classes.length&&s.subjects.length)issues.push({id:null,message:"Defina a distribuição por turma em Geração automática para conferir as cargas previstas."});
+ if(explicit){
+   for(const message of inspectCurriculum(s,rows))issues.push({id:null,message});
+   const count=new Map();for(const l of s.lessons){const k=lessonKey(l.classId,l.subjectId,l.teacherId);count.set(k,(count.get(k)||0)+1);}
+   for(const r of rows){
+     const n=count.get(lessonKey(r.classId,r.subjectId,r.teacherId))||0;
+     if(n<Number(r.workload))issues.push({id:null,message:(s.classes.find(c=>c.id===r.classId)?.name||"Turma")+" — "+(s.subjects.find(c=>c.id===r.subjectId)?.name||"Disciplina")+": "+n+"/"+r.workload+" aulas previstas."});
+   }
+ }
+ return issues;
+}
 export function minutes(value){
  if(typeof value!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(value))return NaN;
  const [h,m]=value.split(":").map(Number);return h*60+m;
@@ -21,6 +31,7 @@ export function validateCalendar(days,slots){
    const name=String(slot.name||"").trim(),start=minutes(slot.start),end=minutes(slot.end);
    if(!name||!Number.isFinite(start)||!Number.isFinite(end))throw new Error("Preencha nome, início e término do período "+(i+1)+".");
    if(start>=end)throw new Error(name+": o término deve ser posterior ao início.");
+   if(slot.shift && !shiftName(slot.shift))throw new Error(name+": selecione um turno válido.");
    if(start<previous)throw new Error(name+": os períodos estão fora de ordem ou sobrepostos.");
    previous=end;
  }

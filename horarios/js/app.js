@@ -1,7 +1,9 @@
-import { defaults } from "./storage.js?v=2";
-import { renderView, slotRow } from "./views.js?v=2";
+import { defaults } from "./storage.js?v=6";
+import { renderView, slotRow } from "./views.js?v=6";
 import { bindSchedule } from "./schedule.js?v=2";
-import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=2";
+import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=6";
+import { generatePlan, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues } from "./planner.js?v=6";
+import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=6";
 // Usa a sessão única do documento principal; nenhuma nova instância do Auth.
 let portal=null;
 try{
@@ -21,10 +23,15 @@ let current = "dashboard";
 let editing = null;
 let busy = false;
 let loadSerial = 0;
+let proposal=null,progress=null,planToken=0,planningMode="preserve",previewClass=null,planError="";
+function resetPlanning(){++planToken;proposal=null;progress=null;previewClass=null;planError="";}
+const fingerprint=value=>JSON.stringify(value,(_,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+const planningFingerprint=s=>fingerprint(Object.fromEntries(["teachers","classes","subjects","days","slots","lessons","curriculum"].map(k=>[k,s[k]??null])));
+
 let sessionSerial = 0;
 const root = document.querySelector("#viewRoot");
 const dialog = document.querySelector("#editDialog");
-const titles = {dashboard:"Painel geral",schedule:"Montar horários",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
+const titles = {dashboard:"Painel geral",schedule:"Montar horários",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
 
 function toast(msg, kind="normal") {
   const el = document.createElement("div");
@@ -115,6 +122,7 @@ async function getUserInstitutions(user) {
 }
 
 async function initializeUser(user) {
+  resetPlanning();planningMode="preserve";
   currentUser = user;
   if(dialog.open)dialog.close();
   root.innerHTML="";
@@ -167,6 +175,7 @@ async function selectInstitution(institutionId) {
   if(busy)return;
   const institution=institutions.find(i=>i.id===institutionId);
   if(!institution)return;
+  resetPlanning();planningMode="preserve";
   const serial=++loadSerial, session=sessionSerial;
   activeInstitution=null; canEdit=false; state=defaults();
   if(dialog.open)dialog.close();
@@ -211,6 +220,7 @@ async function commit(change,successMessage){
   if(!activeInstitution||!canEdit||busy)return false;
   const institutionId=activeInstitution.id, uid=currentUser.uid, session=sessionSerial, serial=loadSerial;
   const before=structuredClone(state);
+  resetPlanning();
   busy=true;
   document.querySelector("#institutionSelector").disabled=true;
   document.querySelector("#dialogSave").disabled=true;
@@ -243,8 +253,12 @@ function render() {
   if (!activeInstitution || busy) return;
   document.querySelector("#pageTitle").textContent = titles[current];
   document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===current));
-  root.innerHTML = (!canEdit ? '<div class="notice readonly-notice">Você está no modo de consulta. Para cadastrar ou alterar horários, solicite ao Administrador Institucional a permissão de gestão.</div>' : '') + renderView(current,state,validate(state),canEdit);
+  root.innerHTML = (!canEdit ? '<div class="notice readonly-notice">Você está no modo de consulta. Para cadastrar ou alterar horários, solicite ao Administrador Institucional a permissão de gestão.</div>' : '') + (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):renderView(current,state,validate(state),canEdit));
   bindCommon();
+  if(current==="planning"){
+    const mode=root.querySelector("#generateMode");if(mode){mode.value=planningMode;mode.onchange=()=>{planningMode=mode.value;proposal=null;planError="";render()};}
+    const sel=root.querySelector("#previewClass");if(sel)sel.onchange=()=>{previewClass=sel.value;render()};
+  }
   if (current === "schedule") bindSchedule(root,state,{commit,toast,openLesson,generate,canEdit:()=>canEdit&&!busy});
 }
 function bindCommon(){
@@ -260,6 +274,8 @@ root.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if(!b||busy||!activeInstitution)return;
   if(b.dataset.view){current=b.dataset.view;render();}
+  else if(b.dataset.plan)planningAction(b.dataset.plan,b.dataset.index);
+  else if(b.dataset.availability)openAvailability(b.dataset.availability);
   else if(b.dataset.add)openEditor(b.dataset.add);
   else if(b.dataset.edit)openEditor(b.dataset.edit,b.dataset.id);
   else if(b.dataset.delete)removeRecord(b.dataset.delete,b.dataset.id);
@@ -278,13 +294,20 @@ async function saveSettings(){
   const rows=[...root.querySelectorAll("#slotRows tr")];
   const slots=rows.map(row=>{
     const get=k=>row.querySelector('[data-slot-field="'+k+'"]').value;
-    return {name:get("name").trim(),start:get("start"),end:get("end"),break:get("break")==="true"};
+    const shiftInput=row.querySelector('[data-slot-field="shift"]');
+    return {name:get("name").trim(),start:get("start"),end:get("end"),break:get("break")==="true",shift:shiftInput?.value||""};
   });
   const indices=rows.map(row=>row.dataset.slotIndex===""?null:Number(row.dataset.slotIndex));
   try {
     validateCalendar(days,slots);
     const lessons=remapCalendar(state,days,slots,indices);
-    const saved=await commit(()=>{state.days=days;state.slots=slots;state.lessons=lessons},"Configurações salvas e sincronizadas.");
+    const remapUnavailable=items=>(Array.isArray(items)?items:[]).flatMap(x=>{
+      const old=state.days[x.day];const day=old===undefined?-1:days.findIndex(d=>d.trim().toLocaleLowerCase("pt-BR")===old.trim().toLocaleLowerCase("pt-BR"));const slot=indices.indexOf(x.slot);
+      return day>=0&&slot>=0&&!slots[slot].break?[{day,slot}]:[];
+    });
+    const removedBlocks=state.teachers.reduce((n,t)=>n+(Array.isArray(t.unavailable)?t.unavailable.length:0)-remapUnavailable(t.unavailable).length,0);
+    if(removedBlocks>0&&!confirm("A mudança de calendário removerá "+removedBlocks+" bloqueio(s) de disponibilidade em dias ou períodos excluídos. Continuar?"))return;
+    const saved=await commit(()=>{state.teachers=state.teachers.map(t=>({...t,unavailable:remapUnavailable(t.unavailable)}));state.days=days;state.slots=slots;state.lessons=lessons},"Configurações salvas e sincronizadas.");
     if(!saved&&current==="settings")showSettingsError("As alterações não foram salvas. Confira a conexão e as permissões.");
   }catch(error){showSettingsError(error.message);}
 }
@@ -331,13 +354,34 @@ document.querySelector("#editForm").addEventListener("submit",async e=>{
   if(!editing||busy||!canEdit)return;
   const feedback=document.querySelector("#dialogError"); feedback.hidden=true;
   const target={...editing},obj=Object.fromEntries(new FormData(e.target).entries());
+  if(target.type==="distribution"||target.type==="availability"){
+    let saved=false;
+    if(target.type==="distribution"){
+      const rows=Array.isArray(state.curriculum)?structuredClone(state.curriculum):[];
+      const row={classId:obj.classId,subjectId:obj.subjectId,teacherId:obj.teacherId,workload:Number(obj.workload)};
+      const rowErrors=inspectCurriculum(state,[row]);
+      if(rows.some((r,i)=>i!==target.index&&r.classId===row.classId&&r.subjectId===row.subjectId))rowErrors.push("A turma já possui uma distribuição para esta disciplina.");
+      if(rowErrors.length){feedback.textContent=rowErrors.join(" ");feedback.hidden=false;return;}
+      if(target.index===null)rows.push(row);else rows[target.index]=row;
+      saved=await commit(()=>{state.curriculum=rows},"Distribuição salva.");
+    }else{
+      const t=state.teachers.find(x=>x.id===target.id);if(!t)return;
+      const allowed=teacherShifts(t).allowed;
+      const blocked=(Array.isArray(t.unavailable)?t.unavailable:[]).filter(x=>state.slots[x.slot]&&!allowed.includes(slotShift(state.slots[x.slot])));
+      for(const key of Object.keys(obj)){const match=/^blocked_(\d+)_(\d+)$/.exec(key);if(match)blocked.push({day:Number(match[1]),slot:Number(match[2])});}
+      saved=await commit(()=>{t.unavailable=blocked},"Disponibilidade salva.");
+    }
+    if(saved&&dialog.open)dialog.close();else if(dialog.open){feedback.textContent="Não foi possível salvar. Confira a conexão e as permissões.";feedback.hidden=false;}
+    return;
+  }
   if(target.type==="lesson"){
     obj.day=Number(obj.day);obj.slot=Number(obj.slot);
     if(!state.days[obj.day]||!state.slots[obj.slot]||state.slots[obj.slot].break)return toast("Selecione um período de aula válido.","error");
   }else{
     if(!obj.name?.trim())return toast("Informe o nome do registro.","error");
     obj.name=obj.name.trim();
-    for(const key of ["workload","students"])if(key in obj)obj[key]=obj[key]===""?"":Number(obj[key]);
+    for(const key of ["workload","students"])if(key in obj){obj[key]=obj[key]===""?"":Number(obj[key]);if(obj[key]!==""&&(!Number.isInteger(obj[key])||obj[key]<0)){feedback.textContent="Informe um número inteiro não negativo.";feedback.hidden=false;return;}}
+    if(target.type==="teachers"&&teacherShifts(obj).invalid.length){feedback.textContent="Informe turnos válidos separados por vírgula: matutino, vespertino, noturno; deixe em branco para todos.";feedback.hidden=false;return;}
   }
   const key=target.type==="lesson"?"lessons":target.type;
   const saved=await commit(()=>{
@@ -349,7 +393,7 @@ document.querySelector("#editForm").addEventListener("submit",async e=>{
 async function removeRecord(type,id){
   if(!canEdit||busy)return;
   const key={teachers:"teacherId",classes:"classId",subjects:"subjectId"}[type];
-  if(state.lessons.some(l=>l[key]===id)||(type==="teachers"&&state.subjects.some(sub=>sub.teacherId===id)))return toast("Este cadastro está em uso. Remova ou altere as aulas e disciplinas relacionadas antes de excluí-lo.","error");
+  if(state.lessons.some(l=>l[key]===id)||(Array.isArray(state.curriculum)&&state.curriculum.some(r=>r[key]===id))||(type==="teachers"&&state.subjects.some(sub=>sub.teacherId===id)))return toast("Este cadastro está em uso. Remova ou altere as aulas, distribuições e disciplinas relacionadas antes de excluí-lo.","error");
   if(!confirm("Excluir este registro?"))return;
   await commit(()=>{state[type]=state[type].filter(x=>x.id!==id)},"Registro excluído.");
 }
@@ -385,16 +429,89 @@ function seed(){
   if(available.length&&state.days.length)state.lessons.push({id:crypto.randomUUID(),classId:c1.id,subjectId:s1.id,teacherId:t1.id,day:0,slot:available[0]});
   if(available.length&&(available.length>1||state.days.length>1))state.lessons.push({id:crypto.randomUUID(),classId:c1.id,subjectId:s2.id,teacherId:t2.id,day:state.days.length>1?1:0,slot:available[1]??available[0]});
 }
-async function generate(){
+function generate(){
   if(!canEdit||busy)return toast("Somente o Administrador Institucional pode gerar propostas.","error");
-  try{validateCalendar(state.days,state.slots)}catch(error){return toast(error.message,"error")}
-  if(!state.classes.length||!state.subjects.length||!state.teachers.length)return toast("Cadastre professores, turmas e disciplinas antes de gerar.");
-  const candidates=[];
-  for(const c of state.classes)for(const s of state.subjects){const teacher=s.teacherId||state.teachers[0]?.id;for(let n=0;n<Math.min(+(s.workload||0),state.days.length*state.slots.filter(x=>!x.break).length);n++)candidates.push({classId:c.id,subjectId:s.id,teacherId:teacher})}
-  const placed=[];
-  for(const item of candidates){let found=false;for(let d=0;d<state.days.length&&!found;d++)for(let sl=0;sl<state.slots.length&&!found;sl++){if(state.slots[sl].break)continue;const clash=placed.some(x=>x.day===d&&slotsOverlap(state.slots[x.slot],state.slots[sl])&&(x.classId===item.classId||x.teacherId===item.teacherId));if(!clash){placed.push({id:crypto.randomUUID(),...item,day:d,slot:sl});found=true}}}
-  if(!confirm(`O gerador encontrou ${placed.length} alocações possíveis. Substituir o horário atual por esta proposta?`))return;
-  await commit(()=>{state.lessons=placed},"Proposta gerada. Revise os avisos antes de validar.");
+  current="planning";render();
+}
+function openDistribution(index=null){
+  if(!canEdit||busy||progress)return;
+  const row=index===null?{}:state.curriculum?.[index];if(!row)return;
+  editing={type:"distribution",index};
+  document.querySelector("#dialogTitle").textContent=index===null?"Adicionar distribuição":"Editar distribuição";
+  document.querySelector("#dialogFields").innerHTML=distributionFields(state,row);
+  document.querySelector("#dialogError").hidden=true;
+  if(!dialog.open)dialog.showModal();
+  const subject=document.querySelector("#dist-subject");
+  if(subject&&index===null)subject.onchange=()=>{
+    const sub=state.subjects.find(x=>x.id===subject.value);if(!sub)return;
+    const t=document.querySelector("#dist-teacher"),count=document.querySelector("#dist-count");
+    if(t&&!t.value)t.value=sub.teacherId||"";
+    if(count&&!count.value&&Number(sub.workload)>0)count.value=sub.workload;
+  };
+}
+function openAvailability(id){
+  if(!canEdit||busy||progress)return;
+  const t=state.teachers.find(x=>x.id===id);if(!t)return;
+  editing={type:"availability",id};
+  document.querySelector("#dialogTitle").textContent="Disponibilidade docente";
+  document.querySelector("#dialogFields").innerHTML=availabilityFields(state,t);
+  document.querySelector("#dialogFields").querySelectorAll?.(".availability-cell input:not(:disabled)").forEach(input=>input.onchange=()=>{const text=input.parentElement.querySelector("span");if(text)text.textContent=input.checked?"Bloqueado":"Livre";});
+  document.querySelector("#dialogError").hidden=true;
+  if(!dialog.open)dialog.showModal();
+}
+async function planningAction(name,value){
+  if(!canEdit||busy)return;
+  if(name==="cancel"){resetPlanning();render();return;}
+  if(progress)return;
+  if(name==="add")return openDistribution();
+  if(name==="edit")return openDistribution(Number(value));
+  if(name==="delete"){
+    const i=Number(value);if(!state.curriculum?.[i]||!confirm("Remover essa distribuição? As aulas já existentes não serão apagadas automaticamente."))return;
+    await commit(()=>{state.curriculum.splice(i,1)},"Distribuição removida.");return;
+  }
+  if(name==="legacy"){
+    if(state.curriculum?.length)return;
+    if(!confirm("Copiar a carga padrão de cada disciplina para TODAS as turmas? Revise cada distribuição antes de gerar. Nenhuma aula será alterada."))return;
+    await commit(()=>{state.curriculum=legacyCurriculum(state)},"Distribuições copiadas. Revise professor e carga por turma.");return;
+  }
+  if(name==="discard"){resetPlanning();render();return;}
+  if(name==="generate"){
+    const snapshot=structuredClone(state);
+    try{validateCalendar(snapshot.days,snapshot.slots);}catch(error){planError=error.message;render();return;}
+    proposal=null;planError="";progress={text:"Preparando…"};
+    const token=++planToken,session=sessionSerial,serial=loadSerial,mode=planningMode;
+    render();
+    // Deixa a interface renderizar antes da busca limitada.
+    await new Promise(r=>setTimeout(r,30));
+    try{
+      const result=await generatePlan(snapshot,{preserve:mode==="preserve",cancelled:()=>token!==planToken||session!==sessionSerial||serial!==loadSerial,onProgress:(placed,total,attempt)=>{
+        if(token!==planToken)return;progress={text:placed+"/"+total+" aulas • tentativa "+attempt};if(current==="planning")render();
+      }});
+      if(token!==planToken||!result)return;
+      if(planningFingerprint(state)!==planningFingerprint(snapshot))throw new Error("Os dados foram alterados. Gere uma nova proposta.");
+      proposal={...result,sourceFingerprint:planningFingerprint(snapshot),mode};previewClass=state.classes[0]?.id;
+    }catch(error){if(token===planToken){planError=error.message;}}
+    finally{if(token===planToken){progress=null;render();}}
+    return;
+  }
+  if(name==="apply"&&proposal){
+    const p=proposal,session=sessionSerial,serial=loadSerial,institutionId=activeInstitution.id;
+    if(p.sourceFingerprint!==planningFingerprint(state)){resetPlanning();render();return toast("A grade mudou. Gere uma nova proposta.","error");}
+    if(!p.allocated)return toast("Não há aulas alocadas para aplicar.","error");
+    const errors=hardIssues(state,p.lessons,state.curriculum,{requireCurriculum:true});
+    if(errors.length)return toast("Proposta inválida: "+errors[0].message,"error");
+    if(!confirm((p.complete?"Aplicar a proposta de "+p.allocated+" aulas?":"Aplicar proposta PARCIAL? Faltarão "+(p.total-p.allocated)+" aulas.")+" Isso atualizará a grade institucional."))return;
+    try{
+      // Detecta mudanças persistidas desde a geração; não substitui o controle de acesso do Firestore.
+      const latest=await portal.schedule(institutionId);
+      if(session!==sessionSerial||serial!==loadSerial||proposal!==p)return;
+      const remote={...defaults(),...(latest.exists()?latest.data().data:{})};
+      if(planningFingerprint(remote)!==p.sourceFingerprint){resetPlanning();render();return toast("Os dados no Firestore mudaram. Reabra a instituição e gere novamente.","error");}
+      current="schedule";
+      const saved=await commit(()=>{state.lessons=structuredClone(p.lessons)},p.complete?"Horário completo salvo.":"Horário parcial salvo. Confira as aulas pendentes.");
+      if(!saved&&activeInstitution?.id===institutionId){current="planning";render();}
+    }catch(error){toast("Não foi possível conferir os dados antes de aplicar: "+friendlyAuthError(error),"error");}
+  }
 }
 async function importBackup(){
   if(!canEdit||busy)return toast("Somente o Administrador Institucional pode restaurar dados.","error");
@@ -425,7 +542,7 @@ if(!portal){
 }else try{portal.subscribe(user=>{
   if(user) initializeUser(user);
   else {
-    ++sessionSerial;++loadSerial;busy=false;
+    ++sessionSerial;++loadSerial;busy=false;resetPlanning();
     if(dialog.open)dialog.close();editing=null;state=defaults();root.innerHTML="";
     currentUser=null;userProfile=null;managerScopeId=null;institutions=[];activeInstitution=null;canEdit=false;
     document.body.classList.remove("read-only");
