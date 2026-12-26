@@ -17,7 +17,7 @@ export function bindSchedule(root,state,api){
       if(!api.canEdit()||!dragged)return;
       const [day,slot]=cell.dataset.cell.split(":").map(Number);
       const lesson=state.lessons.find(x=>x.id===dragged);
-      if(lesson)api.commit(()=>Object.assign(lesson,{day,slot}),"Aula reposicionada.");
+      if(lesson)api.moveLesson(lesson,day,slot);
       dragged=null;
     });
   });

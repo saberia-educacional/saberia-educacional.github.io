@@ -1,6 +1,6 @@
 // Importação local de planilhas — nenhum arquivo ou credencial é enviado
 // a serviços externos. O app grava apenas o resultado revisado, via commit.
-import {dayKey,SHIFT_LABELS,teacherLimit,teacherShifts,slotShift,eligible,hardIssues,lessonKey} from "./planner.js?v=9";
+import {dayKey,SHIFT_LABELS,teacherLimit,teacherShifts,slotShift,eligible,hardIssues,lessonKey} from "./planner.js?v=10";
 const norm=v=>String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/\s+/g," ");
 const clean=v=>String(v??"").trim();
 export const WEEK=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];

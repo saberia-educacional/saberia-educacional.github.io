@@ -1,4 +1,4 @@
-import { hardIssues, inspectCurriculum, lessonKey, shiftName, slotShift } from "./planner.js?v=9";
+import { hardIssues, inspectCurriculum, lessonKey, shiftName, slotShift } from "./planner.js?v=10";
 export function validate(s){
  const explicit=Array.isArray(s.curriculum);
  const rows=explicit?s.curriculum:[];
