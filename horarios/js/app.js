@@ -12,6 +12,7 @@ try{
 
 let currentUser = null;
 let userProfile = null;
+let managerScopeId = null;
 let institutions = [];
 let activeInstitution = null;
 let canEdit = false;
@@ -77,34 +78,38 @@ document.querySelector("#gateLogout").addEventListener("click",logoutPortal);
 document.querySelector("#logoutBtn").addEventListener("click",logoutPortal);
 
 async function getUserInstitutions(user) {
-  const result = [];
-  const seen = new Set();
-  const addInstitution = async (id, membership=null) => {
-    if (!id || seen.has(id)) return null;
-    const snap = await portal.institution(id);
-    if (!snap.exists() || snap.data().status !== "aprovado") return null;
-    seen.add(id);
-    const institution={...snap.data(), id:snap.id, membershipId:membership?.id || null, memberRole:membership?.memberRole || null};
-    result.push(institution);return institution;
+  const result=[],seen=new Set();
+  managerScopeId=null;
+  const addInstitution=async (id,membership=null)=>{
+    if(!id||seen.has(id))return null;
+    const snap=await portal.institution(id);
+    if(!snap.exists()||snap.data().status!=="aprovado")return null;
+    const institution={...snap.data(),id:snap.id,membershipId:membership?.id||null,memberRole:membership?.memberRole||null};
+    seen.add(id);result.push(institution);return institution;
   };
-
-  if (userProfile?.role === "admin_geral") {
-    const snaps = await portal.approvedInstitutions();
-    snaps.forEach(s => { if (!seen.has(s.id)) { seen.add(s.id); result.push({id:s.id,...s.data(),isGlobalAdminView:true}); } });
-  } else {
-    const membershipSnaps = await portal.memberships();
-    for (const membershipDoc of membershipSnaps.docs) {
-      const membership = {id:membershipDoc.id,...membershipDoc.data()};
-      let institution;
-      try{institution=await addInstitution(membership.institutionId, membership);}catch(error){if(error.code==="permission-denied")continue;throw error;}
-      if(!institution || institution.managerUserId===user.uid)continue;
-      // Índice de autorização com ID previsível. As regras verificam o vínculo original.
-      await portal.setAccess(membership.institutionId,membership.id,membership.memberRole);
+  if(userProfile?.role==="admin_geral"){
+    const snaps=await portal.approvedInstitutions();
+    snaps.forEach(s=>{if(!seen.has(s.id)){seen.add(s.id);result.push({...s.data(),id:s.id,isGlobalAdminView:true});}});
+  }else{
+    // O escopo é único por UID e não pode ser criado pelo gestor.
+    const scope=await portal.managerScope();
+    if(scope.exists()&&scope.data().managerUserId===user.uid){
+      const id=scope.data().institutionId;
+      try{
+        const institution=await addInstitution(id);
+        if(institution?.managerUserId===user.uid)managerScopeId=id;
+      }catch(error){if(error.code!=="permission-denied")throw error;}
     }
-    const managedSnaps = await portal.managedInstitutions();
-    managedSnaps.forEach(s => {
-      if (!seen.has(s.id)) { seen.add(s.id); result.push({id:s.id,...s.data(),isInstitutionManager:true}); }
-    });
+    const membershipSnaps=await portal.memberships();
+    for(const membershipDoc of membershipSnaps.docs){
+      const membership={...membershipDoc.data(),id:membershipDoc.id};
+      if(membership.userId!==user.uid||membership.status!=="ativo"||seen.has(membership.institutionId))continue;
+      try{
+        // Primeiro prova o vínculo ao Firestore, depois consulta dados institucionais.
+        await portal.setAccess(membership.institutionId,membership.id,membership.memberRole);
+        await addInstitution(membership.institutionId,membership);
+      }catch(error){if(error.code!=="permission-denied")throw error;}
+    }
   }
   return result.sort((a,b)=>(a.name||"").localeCompare(b.name||"","pt-BR"));
 }
@@ -115,6 +120,7 @@ async function initializeUser(user) {
   root.innerHTML="";
   showGate("Validando acesso","Verificando sua conta e seus vínculos.");
   userProfile = null;
+  managerScopeId=null;
   institutions = [];
   activeInstitution = null;
   canEdit = false;
@@ -181,7 +187,7 @@ async function selectInstitution(institutionId) {
       for(const k of ["teachers","classes","subjects","slots","days","lessons"])if(!Array.isArray(state[k]))throw new Error("Dados acadêmicos inválidos na instituição.");
     }
     activeInstitution=institution;
-    canEdit=userProfile?.role==="admin_geral"||institution.managerUserId===currentUser.uid;
+    canEdit=userProfile?.role==="admin_geral"||(managerScopeId===institutionId&&institution.managerUserId===currentUser.uid);
     document.body.classList.toggle("read-only",!canEdit);
     document.querySelector("#sidebarStatus").textContent=canEdit?"Edição institucional habilitada":"Acesso de consulta";
     document.querySelector("#backupBtn").disabled=false;
@@ -421,7 +427,7 @@ if(!portal){
   else {
     ++sessionSerial;++loadSerial;busy=false;
     if(dialog.open)dialog.close();editing=null;state=defaults();root.innerHTML="";
-    currentUser=null;userProfile=null;institutions=[];activeInstitution=null;canEdit=false;
+    currentUser=null;userProfile=null;managerScopeId=null;institutions=[];activeInstitution=null;canEdit=false;
     document.body.classList.remove("read-only");
     showGate("Sessão finalizada","Volte ao SABERIA e entre novamente pela página principal.");
   }
