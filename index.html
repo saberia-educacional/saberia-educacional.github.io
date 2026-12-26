@@ -249,7 +249,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
-import { getFirestore, doc, setDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getFirestore, doc, setDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC-G_nI4NRieh7jYUfAsjVmu5Ls9Gl7olQ",
@@ -289,6 +289,7 @@ let pendingHorarios=new URLSearchParams(window.location.search).get('modulo')===
 let horariosFrame=null;
 let horariosSessionUid=null;
 let horariosUnsubscribe=null;
+let horariosPublicationUnsubscribe=null;
 
 function clearHorariosIntent(){
  pendingHorarios=false;
@@ -296,6 +297,7 @@ function clearHorariosIntent(){
  if(url.searchParams.get('modulo')==='horarios'){url.searchParams.delete('modulo');history.replaceState(null,'',url);}
 }
 function closeHorarios(){
+ if(horariosPublicationUnsubscribe){horariosPublicationUnsubscribe();horariosPublicationUnsubscribe=null;}
  if(horariosUnsubscribe){horariosUnsubscribe();horariosUnsubscribe=null;}
  horariosFrame=null;horariosSessionUid=null;
  document.getElementById('horarios-host')?.remove();
@@ -308,7 +310,7 @@ function openHorarios(){
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- frame.src='./horarios/?integrado=5';host.appendChild(frame);document.body.appendChild(host);
+ frame.src='./horarios/?integrado=11';host.appendChild(frame);document.body.appendChild(host);
  return true;
 }
 function openHorariosEntry(){
@@ -324,6 +326,17 @@ function openHorariosEntry(){
 // A ponte só é entregue ao iframe criado neste documento, na mesma origem.
 // Todas as operações Firebase são executadas na instância já autenticada.
 // Não são transportados senhas, tokens, credenciais ou permissões por URL, mensagem ou localStorage.
+function officialScheduleData(data){
+ const pick=(items,keys)=>items.map(item=>Object.fromEntries(keys.filter(k=>item[k]!==undefined).map(k=>[k,item[k]])));
+ const lessons=pick(data.lessons,['id','classId','subjectId','teacherId','day','slot','spaceId']);
+ const used=(key)=>new Set(lessons.map(l=>l[key]));
+ const select=(items,key,fields)=>pick(items.filter(x=>used(key).has(x.id)),fields);
+ return {teachers:select(data.teachers,'teacherId',['id','name']),
+ classes:select(data.classes,'classId',['id','name','shift']),
+ subjects:select(data.subjects,'subjectId',['id','name','color']),
+ spaces:select(data.spaces||[],'spaceId',['id','name','type']),
+ days:data.days.slice(),slots:pick(data.slots,['name','start','end','break','shift']),lessons};
+}
 window.getSaberiaHorariosSession=function(requester){
  if(!horariosFrame||requester!==horariosFrame.contentWindow||!auth.currentUser||
     auth.currentUser.uid!==horariosSessionUid||!approvedSession())return null;
@@ -348,6 +361,46 @@ window.getSaberiaHorariosSession=function(requester){
   memberships(){return find('institution_memberships',where('userId','==',uid),where('status','==','ativo'));},
   managerScope(){return get('institution_manager_scopes',uid);},
   schedule(id){return get('institution_schedules',id);},
+  scheduleFromServer(id){assertSession();return getDocFromServer(doc(db,'institution_schedules',id));},
+  watchPublication(id,onData,onError){
+   assertSession();
+   if(horariosPublicationUnsubscribe)horariosPublicationUnsubscribe();
+   const unsub=onSnapshot(doc(db,'institution_schedule_publications',id),{includeMetadataChanges:true},snap=>{
+    try{assertSession();onData(snap.metadata.fromCache||snap.metadata.hasPendingWrites?null:snap);}
+    catch(error){onError(error);}
+   },error=>onError(error));
+   horariosPublicationUnsubscribe=unsub;
+   return ()=>{unsub();if(horariosPublicationUnsubscribe===unsub)horariosPublicationUnsubscribe=null;};
+  },
+  async publishSchedule(id,period,expectedSource,expectedRevision){
+   assertSession();
+   period=String(period).trim();
+   if(!period||period.length>80)throw new Error('Informe o período letivo (até 80 caracteres).');
+   const draftRef=doc(db,'institution_schedules',id),pubRef=doc(db,'institution_schedule_publications',id);
+   return runTransaction(db,async tx=>{
+    assertSession();
+    const draft=await tx.get(draftRef),pub=await tx.get(pubRef);
+    const source=draft.exists()?draft.data():null,stamp=source?.updatedAt;
+    if(!stamp||stamp.seconds!==expectedSource.seconds||stamp.nanoseconds!==expectedSource.nanoseconds)
+     throw new Error('O rascunho mudou no Firestore. Reabra a instituição e confira a grade.');
+    const rev=pub.exists()?pub.data().revision:0;
+    if(rev!==expectedRevision)throw new Error('A publicação foi alterada. Atualize e confira a versão vigente.');
+    tx.set(pubRef,{institutionId:id,status:'publicado',revision:rev+1,period,publishedBy:uid,
+      publishedAt:serverTimestamp(),sourceUpdatedAt:stamp,data:officialScheduleData(source.data)});
+    return rev+1;
+   });
+  },
+  async withdrawSchedule(id,expectedRevision){
+   assertSession();
+   const ref=doc(db,'institution_schedule_publications',id);
+   return runTransaction(db,async tx=>{
+    assertSession();
+    const snap=await tx.get(ref),p=snap.exists()?snap.data():null;
+    if(!p||p.status!=='publicado'||p.revision!==expectedRevision)throw new Error('A publicação foi alterada. Atualize e confira a versão vigente.');
+    tx.set(ref,{institutionId:id,status:'retirado',revision:p.revision,period:p.period,publishedBy:p.publishedBy,
+     publishedAt:p.publishedAt,sourceUpdatedAt:p.sourceUpdatedAt,withdrawnBy:uid,withdrawnAt:serverTimestamp()});
+   });
+  },
   async setAccess(institutionId,membershipId,memberRole){
    assertSession();
    return setDoc(doc(db,'institution_schedule_access',institutionId+'_'+uid),
