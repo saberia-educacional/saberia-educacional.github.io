@@ -610,21 +610,22 @@ window.acceptInstitutionInvitation=async function(id){
   if(currentProfile?.status!=='aprovado')throw new Error('Sua conta precisa estar aprovada para aceitar um vínculo institucional.');
   const instRef=doc(db,'institutions',inv.institutionId),instSnap=await getDoc(instRef);
   if(!instSnap.exists()||instSnap.data().status!=='aprovado')throw new Error('A instituição não está disponível.');
-  const membershipId=`${inv.institutionId}_${auth.currentUser.uid}`,memberRef=doc(db,'institution_memberships',membershipId),memberSnap=await getDoc(memberRef);
+  // Não consultar previamente o documento de vínculo: um documento inexistente
+  // pode não ser legível pelas regras. set(..., {merge:true}) cria ou atualiza
+  // atomicamente e as regras continuam validando o convite e a aprovação do usuário.
+  const membershipId=`${inv.institutionId}_${auth.currentUser.uid}`,memberRef=doc(db,'institution_memberships',membershipId);
   const batch=writeBatch(db);
-  if(memberSnap.exists()){
-   batch.update(memberRef,{status:'ativo',memberRole:inv.memberRole,invitationId:id,updatedAt:serverTimestamp()});
-  }else{
-   batch.set(memberRef,{institutionId:inv.institutionId,institutionName:inv.institutionName,userId:auth.currentUser.uid,userName:currentProfile?.name||auth.currentUser.displayName||'',userEmail:auth.currentUser.email,memberRole:inv.memberRole,status:'ativo',invitationId:id,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
-  }
+  batch.set(memberRef,{institutionId:inv.institutionId,institutionName:inv.institutionName,userId:auth.currentUser.uid,userName:currentProfile?.name||auth.currentUser.displayName||'',userEmail:auth.currentUser.email,memberRole:inv.memberRole,status:'ativo',invitationId:id,createdAt:serverTimestamp(),updatedAt:serverTimestamp()},{merge:true});
   batch.update(invRef,{status:'aceito',acceptedAt:serverTimestamp(),acceptedBy:auth.currentUser.uid});
   await batch.commit();
   toast('Convite aceito! Seu vínculo institucional está ativo.');
   await loadMyInstitutionInvitations();
  }catch(error){
   console.error('Erro ao aceitar convite:',error);
-  const message=error?.code==='permission-denied'?'O Firebase recusou a operação por regra de segurança. Publique as regras atualizadas que acompanham este HTML e tente novamente.':(error.message||'Não foi possível aceitar o convite.');
+  const message=error?.code==='permission-denied'?'O Firebase recusou uma das gravações. Confira se as regras atuais do Firestore foram publicadas.':(error.message||'Não foi possível aceitar o convite.');
   toast(message);
+  const view=document.getElementById('app-view');
+  if(view){const notice=document.createElement('div');notice.className='app-notice';notice.style.margin='12px 0';notice.innerHTML='<strong>Não foi possível concluir o vínculo.</strong><br>'+escapeHtml(message)+'<br><small>Código: '+escapeHtml(error?.code||'não informado')+'</small>';view.prepend(notice);}
  }
 };
 window.declineInstitutionInvitation=async function(id){try{const ref=doc(db,'institution_invitations',id);const snap=await getDoc(ref);if(!snap.exists()||String(snap.data().email||'').trim().toLowerCase()!==String(auth.currentUser?.email||'').trim().toLowerCase()||snap.data().status!=='pendente')throw new Error('Convite indisponível.');await updateDoc(ref,{status:'recusado',declinedAt:serverTimestamp()});toast('Convite recusado.');await loadMyInstitutionInvitations();}catch(error){console.error(error);toast(error.message||'Não foi possível recusar o convite.');}};
