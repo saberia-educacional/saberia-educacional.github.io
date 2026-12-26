@@ -91,3 +91,18 @@ button:disabled{cursor:not-allowed;opacity:.55;transform:none!important}.form-er
 .academic-editor .toolbar{flex-wrap:wrap}
 .academic-editor select{min-width:160px;max-width:100%}
 .academic-editor .planning-scroll{margin-top:12px}
+
+/* V14 — diário de ocorrências, no mesmo padrão de painéis e relatórios. */
+.daily-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin:12px 0}.daily-form label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--ink);min-width:0}.daily-form .field{width:100%;min-width:0}.daily-wide{grid-column:1/-1}
+.daily-notices{margin:14px 0 18px}.daily-notices h3,.daily-upcoming h3{font-size:14px;margin:0 0 10px}.daily-notice{display:flex;gap:12px;align-items:flex-start;background:#f5f7fc;border-left:4px solid #4779c5;padding:10px 13px;border-radius:6px;margin:8px 0;font-size:13px;line-height:1.5}.daily-notice p{margin:4px 0 0;color:#4e5d73}.daily-kind{display:inline-block;background:#e4edf9;color:#21518d;border-radius:4px;padding:3px 7px;font-size:11px;font-weight:700;white-space:nowrap}.daily-cancel{background:#fae2e2;color:#9c2c2c}.daily-upcoming{margin-top:16px}.daily-link{display:block;width:100%;text-align:left;border:0;background:#f5f7fc;color:#24538c;border-radius:6px;padding:9px 12px;margin:5px 0;cursor:pointer;font:inherit;font-size:13px}.daily-link:hover{background:#e4edf9}.daily-personal{margin-bottom:18px}.daily-sheet .data-table td{font-size:13px}.daily-sheet .report-heading{margin-bottom:10px}.daily-history-output small{font-size:11px}.daily-output,.daily-history{margin-top:16px}
+@media(max-width:700px){.daily-form{grid-template-columns:1fr}.daily-notice{flex-direction:column;gap:5px}}
+@media print{
+ body:not(.print-daily-only) .daily-personal{display:none!important}
+ body.print-daily-only .daily-history,body.print-daily-only .consultation-output,body.print-daily-history .daily-output{display:none!important}
+ body.print-daily-history .daily-history-output,body.print-daily-only .daily-personal-output,body.print-daily-only .daily-report-output{display:block!important}
+ .daily-sheet,.daily-history-output{color:#172b43;break-inside:auto}
+ .daily-notice{border-left:4px solid #4779c5;break-inside:avoid}
+ .daily-sheet .planning-scroll,.daily-history-output .planning-scroll{overflow:visible;border:0}
+ .daily-sheet .data-table,.daily-history-output .data-table{font-size:10pt;min-width:0}
+ .daily-sheet .data-table td,.daily-history-output .data-table td{font-size:9pt}
+}

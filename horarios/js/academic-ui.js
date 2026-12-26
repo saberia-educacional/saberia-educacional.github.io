@@ -1,3 +1,4 @@
+import {renderPersonalDaily} from "./daily-ui.js?v=14";
 import {heading,grid} from "./consultation.js?v=13";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const roleName=r=>({professor:"Professor",estudante:"Estudante",responsavel:"Responsável",gestor:"Gestor",profissional:"Profissional"})[r]||r||"—";
@@ -53,7 +54,7 @@ export function personalSelection(publication,role,links,selectedUid){
  const lessons=s.lessons.filter(l=>mode==="teacher"?l.teacherId===target.id:l.classId===target.id);
  return {link,s,mode,target,lessons};
 }
-export function renderPersonal(inst,period,role,publication,publicationConnection,links,personalConnection,selectedUid,logo,manager=false){
+export function renderPersonal(inst,period,role,publication,publicationConnection,links,personalConnection,selectedUid,logo,manager=false,daily=null){
  const intro=`<div class="report-controls"><div class="page-intro"><div><h2>Meu horário</h2><p>Grade oficial personalizada — ${esc(period?.name||"selecione o período")}</p></div><button class="btn btn-light" data-personal="refresh">Atualizar</button><button class="btn btn-light" data-personal="general">Horários oficiais</button>${manager&&period?'<button class="btn btn-light" data-personal="manage">Gerenciar vínculos</button>':""}</div></div>`;
  if(!["professor","estudante","responsavel"].includes(role))return intro+'<div class="notice">Esta conta não possui perfil institucional de professor, estudante ou responsável. Use a consulta geral dos horários oficiais. Para associação acadêmica, procure o gestor.</div>';
  if(!period)return intro+'<div class="notice">Nenhum período com horário oficial disponível. Aguarde a publicação institucional.</div>';
@@ -65,12 +66,13 @@ export function renderPersonal(inst,period,role,publication,publicationConnectio
  if(!result)return intro+'<div class="notice">Nenhuma associação válida neste período.</div>';
  const {link,s,mode,target,lessons}=result;
  const chooser=role==="responsavel"?`<div class="toolbar report-controls"><label for="personalStudent">Estudante autorizado</label><select id="personalStudent" class="field">${links.map(l=>`<option value="${esc(l.userId)}" ${l.userId===link.userId?"selected":""}>${esc(l.memberName||"Estudante autorizado")}</option>`).join("")}</select></div>`:"";
- if(!target||!lessons.length)return intro+chooser+'<div class="notice">O cadastro associado não possui aulas nesta publicação oficial. Aguarde a próxima revisão ou procure o gestor.</div>';
+ const dated=daily?renderPersonalDaily(inst,period,publication,daily.connection,daily.events,daily.date,mode,link.targetId,logo):"";
+ if(!target||!lessons.length)return intro+chooser+dated+'<div class="notice">O cadastro associado não possui aulas nesta publicação oficial. Aguarde a próxima revisão ou procure o gestor.</div>';
  const totalMinutes=lessons.reduce((n,l)=>{const slot=s.slots[l.slot];return n+(slot?Math.max(0,minutes(slot.end)-minutes(slot.start)):0)},0);
  const label=mode==="teacher"?target.name:role==="responsavel"?(link.memberName||"Estudante")+" — "+target.name:target.name;
  const subjects=new Set(lessons.map(l=>l.subjectId)),classes=new Set(lessons.map(l=>l.classId)),teachers=new Set(lessons.map(l=>l.teacherId));
  const stat=(value,text)=>`<div class="stat-card"><div class="stat-value">${esc(value)}</div><div class="stat-label">${esc(text)}</div></div>`;
  const stats=`<div class="stats report-controls">${stat(lessons.length,"Aulas semanais publicadas")}${stat(hoursLabel(totalMinutes),"Tempo semanal de aula")}${stat(subjects.size,"Disciplinas")}${stat(mode==="teacher"?classes.size:teachers.size,mode==="teacher"?"Turmas":"Professores")}</div>`;
  const title=mode==="teacher"?"Horário individual do professor":role==="responsavel"?"Horário do estudante autorizado":"Horário individual do estudante";
- return intro+chooser+stats+`<div class="toolbar report-controls"><span class="muted">Revisão oficial ${esc(publication.revision)}</span><button class="btn btn-primary" data-personal="print">Imprimir / Salvar PDF</button></div><div class="consultation-output"><section class="report-print-sheet">${heading(inst+" — "+publication.period+" • Rev. "+publication.revision,title,label+" • "+lessons.length+" aula(s) semanais",logo)}${grid(s,lessons,mode)}</section></div>`;
+ return intro+chooser+dated+stats+`<div class="toolbar report-controls"><span class="muted">Revisão oficial ${esc(publication.revision)}</span><button class="btn btn-primary" data-personal="print">Imprimir / Salvar PDF</button></div><div class="consultation-output"><section class="report-print-sheet">${heading(inst+" — "+publication.period+" • Rev. "+publication.revision,title,label+" • "+lessons.length+" aula(s) semanais",logo)}${grid(s,lessons,mode)}</section></div>`;
 }

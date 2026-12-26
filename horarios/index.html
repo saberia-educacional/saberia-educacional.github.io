@@ -4,7 +4,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="SABERIA HORÁRIOS — módulo institucional de organização de horários do ecossistema SABERIA EDUCACIONAL">
 <title>SABERIA HORÁRIOS | SABERIA EDUCACIONAL</title>
-<link rel="stylesheet" href="css/style.css?v=13">
+<link rel="stylesheet" href="css/style.css?v=14">
 </head>
 <body>
 <section class="auth-gate" id="authGate">
@@ -37,6 +37,7 @@
     <button class="nav-link" data-view="history">◷ <span>Histórico de horários</span></button>
     <button class="nav-link" data-view="academic">♙ <span>Vínculos acadêmicos</span></button>
     <button class="nav-link" data-view="personal">◷ <span>Meu horário</span></button>
+    <button class="nav-link" data-view="daily">↔ <span>Alterações pontuais</span></button>
     <button class="nav-link" data-view="official">✓ <span>Horários oficiais</span></button>
     <button class="nav-link" data-view="consultation">▤ <span>Consultas de horários</span></button>
     <button class="nav-link" data-view="reports">▥ <span>Relatórios e dados</span></button>
@@ -57,5 +58,5 @@ if(window.top===window.self){
   window.location.replace(new URL(new URLSearchParams(window.location.search).get("view")==="personal"?"../?modulo=meu-horario":"../?modulo=horarios",window.location.href).href);
 }
 </script>
-<script type="module" src="js/app.js?v=13"></script>
+<script type="module" src="js/app.js?v=14"></script>
 </body></html>
