@@ -433,32 +433,37 @@ async function loadProfileLogo(){
 }
 
 // O link direto do módulo regressa à página principal com esta intenção.
-let pendingHorarios=new URLSearchParams(window.location.search).get('modulo')==='horarios';
+let pendingModule=new URLSearchParams(window.location.search).get('modulo');
+let pendingHorarios=['horarios','meu-horario'].includes(pendingModule);
+let pendingHorariosView=pendingModule==='meu-horario'?'personal':'';
 let horariosFrame=null;
 let horariosSessionUid=null;
 let horariosUnsubscribe=null;
 let horariosPublicationUnsubscribe=null;
+let horariosPersonalUnsubscribe=null;
 
 function clearHorariosIntent(){
- pendingHorarios=false;
+ pendingHorarios=false;pendingHorariosView='';
  const url=new URL(window.location.href);
- if(url.searchParams.get('modulo')==='horarios'){url.searchParams.delete('modulo');history.replaceState(null,'',url);}
+ if(['horarios','meu-horario'].includes(url.searchParams.get('modulo'))){url.searchParams.delete('modulo');history.replaceState(null,'',url);}
 }
 function closeHorarios(){
+ if(horariosPersonalUnsubscribe){horariosPersonalUnsubscribe();horariosPersonalUnsubscribe=null;}
  if(horariosPublicationUnsubscribe){horariosPublicationUnsubscribe();horariosPublicationUnsubscribe=null;}
  if(horariosUnsubscribe){horariosUnsubscribe();horariosUnsubscribe=null;}
  horariosFrame=null;horariosSessionUid=null;
  document.getElementById('horarios-host')?.remove();
 }
-function openHorarios(){
+function openHorarios(view=pendingHorariosView){
  if(!approvedSession())return false;
+ const personal=view==="personal";
  clearHorariosIntent();
  if(horariosFrame&&horariosSessionUid===auth.currentUser.uid)return true;
  closeHorarios();
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- frame.src='./horarios/?integrado=12';host.appendChild(frame);document.body.appendChild(host);
+ frame.src='./horarios/?integrado=13'+(personal?'&view=personal':'');host.appendChild(frame);document.body.appendChild(host);
  return true;
 }
 function openHorariosEntry(){
@@ -490,6 +495,10 @@ function periodRef(id,key){return doc(db,'institution_schedule_periods',id,'peri
 function draftsRef(id,key){return doc(db,'institution_schedule_periods',id,'periods',key,'draft','current');}
 function revisionRef(id,key,rev){return doc(db,'institution_schedule_periods',id,'periods',key,'revisions',rev);}
 function periodCollection(id){return collection(db,'institution_schedule_periods',id,'periods');}
+function academicCollection(id,key){return collection(db,'institution_schedule_periods',id,'periods',key,'academic_links');}
+function academicRef(id,key,userId){return doc(db,'institution_schedule_periods',id,'periods',key,'academic_links',userId);}
+function guardianCollection(id,key,guardianUid){return collection(db,'institution_schedule_periods',id,'periods',key,'guardian_links',guardianUid,'students');}
+function guardianRef(id,key,guardianUid,studentUid){return doc(db,'institution_schedule_periods',id,'periods',key,'guardian_links',guardianUid,'students',studentUid);}
 function cleanPeriod(input){
  const name=String(input.name||'').trim(),startDate=String(input.startDate||''),endDate=String(input.endDate||'');
  if(!name||name.length>80)throw new Error('Informe um nome de período de até 80 caracteres.');
@@ -597,6 +606,89 @@ window.getSaberiaHorariosSession=function(requester){
     if(!snap.exists())throw new Error('Período não localizado.');
     tx.update(ref,{status});return status;
    });
+  },
+  academicMembers(id){
+   assertSession();
+   return getDocsFromServer(query(collection(db,'institution_memberships'),where('institutionId','==',id)));
+  },
+  academicLinks(id,key){assertSession();return getDocsFromServer(academicCollection(id,key));},
+  guardianLinks(id,key,guardianUid){assertSession();return getDocsFromServer(guardianCollection(id,key,guardianUid));},
+  async saveAcademicLink(id,key,membershipId,targetId){
+   assertSession();
+   return runTransaction(db,async tx=>{
+    assertSession();
+    const member=await tx.get(doc(db,'institution_memberships',membershipId));
+    const draft=await tx.get(draftsRef(id,key));
+    if(!member.exists()||!draft.exists())throw new Error('Vínculo ou rascunho do período não localizado.');
+    const m=member.data(),s=draft.data().data;
+    if(m.institutionId!==id||m.status!=='ativo'||!['professor','estudante'].includes(m.memberRole))throw new Error('Somente contas ativas de professor ou estudante podem ser associadas.');
+    const list=m.memberRole==='professor'?s.teachers:s.classes;
+    if(!Array.isArray(list)||!list.some(x=>x.id===targetId))throw new Error('O cadastro selecionado não está no período letivo. Recarregue os dados.');
+    const name=String(m.userName||'');if(name.length>200)throw new Error('Nome do usuário excede o limite.');
+    const data={userId:m.userId,membershipId,kind:m.memberRole,memberName:name,targetId,updatedBy:uid,updatedAt:serverTimestamp()};
+    tx.set(academicRef(id,key,m.userId),data);
+   });
+  },
+  async removeAcademicLink(id,key,userId){
+   assertSession();return deleteDoc(academicRef(id,key,userId));
+  },
+  async saveGuardianLink(id,key,guardianMembershipId,studentMembershipId){
+   assertSession();
+   return runTransaction(db,async tx=>{
+    assertSession();
+    const guardian=await tx.get(doc(db,'institution_memberships',guardianMembershipId)),student=await tx.get(doc(db,'institution_memberships',studentMembershipId));
+    if(!guardian.exists()||!student.exists())throw new Error('Vínculo institucional não encontrado.');
+    const g=guardian.data(),s=student.data();
+    if(g.institutionId!==id||s.institutionId!==id||g.status!=='ativo'||s.status!=='ativo'||g.memberRole!=='responsavel'||s.memberRole!=='estudante'||g.userId===s.userId)throw new Error('Selecione um responsável e um estudante ativos na mesma instituição.');
+    const assignment=await tx.get(academicRef(id,key,s.userId));
+    if(!assignment.exists()||assignment.data().kind!=='estudante'||assignment.data().membershipId!==studentMembershipId)throw new Error('Vincule primeiro o estudante a uma turma deste período.');
+    tx.set(guardianRef(id,key,g.userId,s.userId),{guardianUserId:g.userId,guardianMembershipId,studentUserId:s.userId,studentMembershipId,updatedAt:serverTimestamp(),updatedBy:uid});
+   });
+  },
+  async removeGuardianLink(id,key,guardianUid,studentUid){
+   assertSession();return deleteDoc(guardianRef(id,key,guardianUid,studentUid));
+  },
+  watchAcademicPersonal(id,key,role,onData,onError){
+   assertSession();
+   if(horariosPersonalUnsubscribe)horariosPersonalUnsubscribe();
+   let stopped=false,rootUnsub=null,children=[],seq=0;
+   const alive=()=>{if(stopped)return false;try{assertSession();return true;}catch{return false;}};
+   const cleanChildren=()=>{children.forEach(unsub=>unsub());children=[];};
+   const confirmed=s=>!s.metadata.fromCache&&!s.metadata.hasPendingWrites;
+   const fail=error=>{if(alive()){++seq;cleanChildren();onError(error);}};
+   const stop=()=>{stopped=true;++seq;cleanChildren();if(rootUnsub)rootUnsub();if(horariosPersonalUnsubscribe===stop)horariosPersonalUnsubscribe=null;};
+   horariosPersonalUnsubscribe=stop;
+   if(role==='professor'||role==='estudante'){
+    rootUnsub=onSnapshot(academicRef(id,key,uid),{includeMetadataChanges:true},snap=>{
+     if(!alive())return;
+     if(!confirmed(snap)){onData(null);return;}
+     const data=snap.exists()?snap.data():null;onData(data&&data.kind===role&&data.userId===uid?[data]:[]);
+    },fail);
+   }else if(role==='responsavel'){
+    rootUnsub=onSnapshot(guardianCollection(id,key,uid),{includeMetadataChanges:true},snap=>{
+     if(!alive())return;
+     ++seq;const token=seq;cleanChildren();
+     if(!confirmed(snap)){onData(null);return;}
+     const docs=snap.docs.filter(d=>d.data().guardianUserId===uid&&d.data().studentUserId===d.id);
+     if(!docs.length){onData([]);return;}
+     onData(null);
+     const values=new Map(),ready=new Set();
+     const emit=()=>{if(alive()&&token===seq){if(ready.size===docs.length)onData([...values.values()]);else onData(null);}};
+     for(const relation of docs){
+      const studentId=relation.id,membershipId=relation.data().studentMembershipId;
+      const unsub=onSnapshot(academicRef(id,key,studentId),{includeMetadataChanges:true},student=>{
+       if(!alive()||token!==seq)return;
+       if(!confirmed(student)){ready.delete(studentId);values.delete(studentId);emit();return;}
+       ready.add(studentId);values.delete(studentId);
+       const link=student.exists()?student.data():null;
+       if(link&&link.kind==='estudante'&&link.userId===studentId&&link.membershipId===membershipId)values.set(studentId,link);
+       emit();
+      },error=>{if(!alive()||token!==seq)return;ready.add(studentId);values.delete(studentId);emit();if(error.code!=='permission-denied')console.warn('Consulta do vínculo estudantil:',error);});
+      children.push(unsub);
+     }
+    },fail);
+   }else onData([]);
+   return stop;
   },
   history(id,key){assertSession();return getDocsFromServer(collection(db,'institution_schedule_periods',id,'periods',key,'revisions'));},
   schedule(id,key){assertSession();return key?getDocFromServer(draftsRef(id,key)):getDocFromServer(doc(db,'institution_schedules',id));},
@@ -828,6 +920,7 @@ function appHomeMarkup(){
  const admin=adminSession();
  return `<section class="app-welcome"><h2>Olá, ${escapeHtml(currentProfile?.name||'educador(a)')}! 👋</h2><p>Bem-vindo(a) ao seu espaço SABERIA. Explore os ambientes disponíveis, descubra recursos e acompanhe sua jornada de aprendizagem e colaboração.</p></section>
  <div class="app-stats"><div class="app-stat"><strong>11</strong><span>Ambientes do ecossistema</span></div><div class="app-stat"><strong>${admin?'Administrador':'Ativo'}</strong><span>Seu nível de acesso</span></div><div class="app-stat"><strong>∞</strong><span>Possibilidades de aprender</span></div></div>
+ <div class="app-panel" style="margin:0 0 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap"><div><strong style="color:#173d69">Meu horário</strong><p style="font-size:13px;color:#64748b;margin:6px 0">Consulte sua grade oficial ou a dos estudantes sob sua responsabilidade.</p></div><button class="app-action" onclick="openAppModule('meu-horario')">Abrir meu horário →</button></div>
  <h2 class="app-section-title">Explore seus ambientes</h2><div class="app-modules">${moduleCards()}</div>
  ${admin?`<h2 class="app-section-title">Gestão da plataforma</h2><div class="app-panel"><strong style="color:#173d69">Administração geral</strong><p style="font-size:13px;color:#64748b">Acesse a área administrativa para acompanhar a estrutura e preparar a gestão de usuários, instituições e módulos.</p><button class="app-action" onclick="showAdminPanel()">Abrir administração →</button></div>`:''}`;
 }
@@ -839,9 +932,9 @@ function showAppHome(){document.getElementById('app-page-title').textContent='Vi
 function showAppModules(){document.getElementById('app-page-title').textContent='Meus ambientes';document.getElementById('app-view').innerHTML=`<p style="color:#64748b;font-size:13px">Selecione um dos ambientes para conhecer seus recursos e a proposta de utilização.</p><div class="app-modules">${moduleCards()}</div>`;setActiveNav(1)}
 function setActiveNav(index){document.querySelectorAll('.app-nav button').forEach((b,i)=>b.classList.toggle('active',i===index))}
 function openAppModule(id){
- if(id==='horarios'){
+ if(id==='horarios'||id==='meu-horario'){
   if(!approvedSession()){toast('Entre com uma conta aprovada para acessar os horários.');return;}
-  openHorarios();return;
+  openHorarios(id==='meu-horario'?'personal':'');return;
  }
  const item=services[id];if(!item)return;
  document.getElementById('app-page-title').textContent=item.title;
