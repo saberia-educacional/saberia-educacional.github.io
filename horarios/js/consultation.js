@@ -28,7 +28,7 @@ export function heading(inst,title,context,logo="",extraClass=""){
  const safe=typeof logo==="string"&&logo.length<=180000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo)?logo:"";
  return `<div class="report-heading ${esc(extraClass)}"><img src="logo-saberia.png" alt="SABERIA" class="report-logo">${safe?`<img src="${esc(safe)}" alt="Logo institucional" class="report-institution-logo">`:""}<div><h2>${esc(inst)}</h2><h3>${esc(title)}</h3><p>${esc(context||"")}</p></div></div>`;
 }
-function grid(s,lessons,mode){
+export function grid(s,lessons,mode){
  const map=new Map();for(const l of lessons){const k=l.day+":"+l.slot;if(!map.has(k))map.set(k,[]);map.get(k).push(l);}
  return `<div class="schedule-card report-card-scroll"><table class="schedule-grid report-grid-table"><thead><tr><th>PERÍODO</th>${s.days.map(d=>`<th>${esc(d.toUpperCase())}</th>`).join("")}</tr></thead><tbody>${s.slots.map((slot,i)=>slot.break?`<tr><td class="time-cell">${esc(slot.start)}<br>INTERVALO<br>${esc(slot.end)}</td><td colspan="${s.days.length}" class="report-interval">${esc(slot.name)}</td></tr>`:`<tr><td class="time-cell">${esc(slot.start)}<br>—<br>${esc(slot.end)}</td>${s.days.map((_,day)=>`<td>${(map.get(day+":"+i)||[]).map(l=>cell(l,s,mode)).join("")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }

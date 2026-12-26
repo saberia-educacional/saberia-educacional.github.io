@@ -85,3 +85,9 @@ button:disabled{cursor:not-allowed;opacity:.55;transform:none!important}.form-er
  .report-institution-logo{width:85px;max-height:45px}
  .schedule-print-heading{display:flex!important}
 }
+
+/* V13 — vínculos e consulta individual, sem alterar as caixas da grade. */
+.academic-editor{margin-bottom:16px}
+.academic-editor .toolbar{flex-wrap:wrap}
+.academic-editor select{min-width:160px;max-width:100%}
+.academic-editor .planning-scroll{margin-top:12px}

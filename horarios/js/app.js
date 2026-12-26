@@ -4,12 +4,13 @@ import { bindSchedule } from "./schedule.js?v=10";
 import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=10";
 import { generatePlan, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=10";
 import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=10";
-import {renderConsultation,reportCSV,heading} from "./consultation.js?v=12";
+import {renderConsultation,reportCSV,heading} from "./consultation.js?v=13";
 import {readTeacherFile,prepareImport,csvEncode,TEMPLATE_ROWS,HEADERS} from "./import-teachers.js?v=10";
 import {renderImport} from "./import-ui.js?v=10";
 import {renderSpaces,spaceFields,spaceAvailabilityFields} from "./spaces-ui.js?v=10";
 import {renderPublication,publicationProblems} from "./publication-ui.js?v=12";
 import {renderPeriods,renderHistory} from "./periods-ui.js?v=12";
+import {renderAcademic,renderPersonal,personalSelection} from "./academic-ui.js?v=13";
 // Usa a sessão única do documento principal; nenhuma nova instância do Auth.
 let portal=null;
 try{
@@ -26,6 +27,10 @@ let activeInstitution = null;
 let canEdit = false;
 let canManage=false,periods=[],activePeriod=null,periodIndexReady=false,legacyPublication=null,legacyFallback=false;
 let periodDateEdit=null;
+let academicMembers=[],academicLinks=[],academicConnection="loading",academicSelected=null,academicToken=0;
+let guardianLinks=[],guardianConnection="loading",guardianToken=0;
+let personalLinks=[],personalConnection="loading",personalSelected=null,personalToken=0,stopPersonal=null;
+const requestedPersonal=new URLSearchParams(window.location.search).get("view")==="personal";
 let institutionLogo="";
 function setInstitutionLogo(value,name=""){
  institutionLogo=typeof value==="string"&&value.length<=180000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)?value:"";
@@ -51,7 +56,7 @@ function watchOfficial(){
  if(!activeInstitution||(!activePeriod&&!legacyFallback))return;
  if(stopPublication){stopPublication();stopPublication=null;}
  const token=++watchSerial,session=sessionSerial,serial=loadSerial;
- publicationConnection="loading";officialPublication=null;if(current==="official")render();
+ publicationConnection="loading";officialPublication=null;if(current==="official"||current==="personal")render();
  const valid=()=>token===watchSerial&&session===sessionSerial&&serial===loadSerial;
  try{
   stopPublication=portal.watchPublication(activeInstitution.id,activePeriod?.id||null,snap=>{
@@ -64,18 +69,18 @@ function watchOfficial(){
     if(officialPublication.revisionId)activePeriod.revisionId=officialPublication.revisionId;
    }
    if(officialPublication?.period&&!publicationPeriod)publicationPeriod=officialPublication.period;
-   if(current==="official"||current==="history")render();
+   if(current==="official"||current==="history"||current==="personal")render();
    if(!canManage)setSaveState(snap?"● Consulta oficial sincronizada":"● Aguardando conexão",!snap);
   },error=>{
    if(!valid())return;
    officialPublication=null;publicationConnection="error";
-   if(current==="official")render();
+   if(current==="official"||current==="personal")render();
    if(!canEdit)setSaveState("● Falha na consulta oficial",true);
    console.error("Falha ao consultar a publicação:",error);
   });
  }catch(error){
   officialPublication=null;publicationConnection="error";
-  if(current==="official")render();
+  if(current==="official"||current==="personal")render();
   if(!canEdit)setSaveState("● Falha na consulta oficial",true);
   console.error(error);
  }
@@ -99,7 +104,7 @@ const planningFingerprint=s=>fingerprint(Object.fromEntries(["teachers","classes
 let sessionSerial = 0;
 const root = document.querySelector("#viewRoot");
 const dialog = document.querySelector("#editDialog");
-const titles = {periods:"Períodos letivos",history:"Histórico de horários",official:"Horários oficiais",dashboard:"Painel geral",schedule:"Montar horários",consultation:"Consultas de horários",spaces:"Salas e laboratórios",teacherImport:"Importar professores",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
+const titles = {academic:"Vínculos acadêmicos",personal:"Meu horário",periods:"Períodos letivos",history:"Histórico de horários",official:"Horários oficiais",dashboard:"Painel geral",schedule:"Montar horários",consultation:"Consultas de horários",spaces:"Salas e laboratórios",teacherImport:"Importar professores",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
 
 function toast(msg, kind="normal") {
   const el = document.createElement("div");
@@ -226,7 +231,7 @@ async function initializeUser(user) {
     showApplication();
     populateInstitutionSelector();
     const preferred=portal.preferredInstitution?.();
-    await selectInstitution(institutions.find(i=>i.id===preferred)?.id||institutions[0].id);
+    await selectInstitution(institutions.find(i=>i.id===preferred)?.id||institutions[0].id,null,requestedPersonal?"personal":null);
   } catch (error) {
     if(session!==sessionSerial)return;
     console.error("Falha ao inicializar o SABERIA HORÁRIOS:", error);
@@ -238,16 +243,18 @@ function populateInstitutionSelector() {
   const select = document.querySelector("#institutionSelector");
   select.innerHTML = institutions.map(i=>`<option value="${escapeAttr(i.id)}">${escapeHtml(i.name||"Instituição")}</option>`).join("");
   select.hidden = institutions.length < 2;
-  select.onchange = () => selectInstitution(select.value);
+  select.onchange = () => selectInstitution(select.value,null,["personal","academic"].includes(current)?current:null);
 }
 function resetPeriodContext(){
- setInstitutionLogo(""); canManage=false;periods=[];activePeriod=null;periodIndexReady=false;legacyPublication=null;legacyFallback=false;periodDateEdit=null;
+ resetAcademic(); setInstitutionLogo(""); canManage=false;periods=[];activePeriod=null;periodIndexReady=false;legacyPublication=null;legacyFallback=false;periodDateEdit=null;
  resetHistory();document.querySelector("#periodBar").hidden=true;
 }
 function resetHistory(){
  ++historyToken;historyRows=[];historySelected=null;historyConnection="loading";historyFilters={mode:"class",day:"",shift:""};
 }
 function allowedView(view){
+ if(view==="personal")return !!activeInstitution;
+ if(view==="academic")return canManage&&!!activePeriod;
  if(canManage&&view==="periods")return true;
  if(canManage&&activePeriod&&view==="history")return true;
  if(view==="official")return !!activePeriod||!canManage;
@@ -266,8 +273,9 @@ function setPeriodNavigation(){
 }
 function goView(view){
  if(!allowedView(view))return;
+ if(current==="personal"&&view!=="personal")stopPersonalWatch();
  current=view;
- if(view==="history")loadHistory();else render();
+ if(view==="history")loadHistory();else if(view==="academic")loadAcademic();else if(view==="personal")watchPersonal();else render();
 }
 function sortedPeriods(docs){
  return docs.map(s=>({id:s.id,...s.data()})).sort((a,b)=>(b.startDate||"").localeCompare(a.startDate||"")||String(b.name).localeCompare(String(a.name),"pt-BR",{numeric:true}));
@@ -309,7 +317,7 @@ async function selectInstitution(institutionId,preferredPeriod=null,preferredVie
    const preferred=list.find(p=>p.id===preferredPeriod)|| (manager?list.find(p=>p.status==="aberto"):null)||list[0];
    await selectPeriod(preferred.id,preferredView);
   }else{
-   current=manager?"periods":"official";setPeriodNavigation();
+   current=manager?"periods":preferredView==="personal"?"personal":"official";setPeriodNavigation();
    publicationConnection=legacyFallback?"loading":"ready";
    setSaveState(manager?"● Gerenciamento de períodos":"● Consulta oficial");
    render();if(legacyFallback)watchOfficial();
@@ -327,7 +335,7 @@ async function selectPeriod(key,view=null){
  if(busy||!activeInstitution)return;
  const p=periods.find(x=>x.id===key);if(!p)return;
  const id=activeInstitution.id,serial=++loadSerial,session=sessionSerial;
- resetPlanning();resetReports();resetPublication();resetHistory();planningMode="preserve";
+ resetPlanning();resetReports();resetPublication();resetHistory();resetAcademic();planningMode="preserve";
  if(dialog.open)dialog.close();editing=null;activePeriod=null;canEdit=false;state=defaults();busy=true;
  document.querySelector("#institutionSelector").disabled=true;document.querySelector("#periodSelector").disabled=true;
  root.innerHTML='<div class="notice">Carregando período letivo…</div>';
@@ -341,13 +349,134 @@ async function selectPeriod(key,view=null){
   activePeriod=p;publicationPeriod=p.name;canEdit=canManage&&p.status==="aberto";
   current=view&&allowedView(view)?view:canEdit?"dashboard":"official";
   busy=false;setPeriodNavigation();setSaveState(canManage?"● Período sincronizado":"● Consultando publicação...");
-  render();watchOfficial();if(current==="history")loadHistory();
+  render();watchOfficial();if(current==="history")loadHistory();else if(current==="academic")loadAcademic();else if(current==="personal")watchPersonal();
  }catch(error){
   if(serial!==loadSerial||session!==sessionSerial)return;
   state=defaults();activePeriod=null;canEdit=false;busy=false;current=canManage?"periods":"official";
   setPeriodNavigation();setSaveState("● Falha ao carregar período",true);
   toast("Não foi possível carregar o período: "+friendlyAuthError(error),"error");render();
  }finally{if(serial===loadSerial&&session===sessionSerial){busy=false;document.querySelector("#institutionSelector").disabled=false;document.querySelector("#periodSelector").disabled=false;}}
+}
+function resetAcademic(){
+ ++academicToken;++guardianToken;++personalToken;
+ if(stopPersonal){stopPersonal();stopPersonal=null;}
+ academicMembers=[];academicLinks=[];academicConnection="loading";academicSelected=null;
+ guardianLinks=[];guardianConnection="loading";personalLinks=[];personalConnection="loading";personalSelected=null;
+}
+function personalRole(){return activeInstitution?.memberRole||(canManage?"gestor":"");}
+function stopPersonalWatch(){
+ ++personalToken;if(stopPersonal){stopPersonal();stopPersonal=null;}personalLinks=[];personalConnection="loading";
+}
+function watchPersonal(){
+ stopPersonalWatch();
+ if(!activeInstitution||!activePeriod){personalConnection="ready";render();return;}
+ const role=personalRole();
+ if(!["professor","estudante","responsavel"].includes(role)){personalConnection="ready";render();return;}
+ const token=personalToken,session=sessionSerial,serial=loadSerial;
+ const valid=()=>token===personalToken&&session===sessionSerial&&serial===loadSerial;
+ render();
+ try{
+  stopPersonal=portal.watchAcademicPersonal(activeInstitution.id,activePeriod.id,role,links=>{
+   if(!valid())return;
+   personalLinks=links?links.filter(l=>role==="responsavel"?l.kind==="estudante":l.kind===role&&l.userId===currentUser.uid):[];
+   personalConnection=links?"ready":"loading";
+   if(current==="personal")render();
+  },error=>{
+   if(!valid())return;personalLinks=[];personalConnection="error";if(current==="personal")render();
+   console.warn("Vínculo acadêmico indisponível:",error);
+  });
+ }catch(error){if(valid()){personalLinks=[];personalConnection="error";render();console.warn(error);}}
+}
+async function loadAcademic(preferred=null){
+ if(!canManage||!activePeriod||busy)return;
+ const id=activeInstitution.id,key=activePeriod.id,session=sessionSerial,serial=loadSerial,token=++academicToken;
+ ++guardianToken;
+ academicConnection="loading";academicMembers=[];academicLinks=[];academicSelected=null;guardianLinks=[];guardianConnection="loading";render();
+ try{
+  const [members,links]=await Promise.all([portal.academicMembers(id),portal.academicLinks(id,key)]);
+  if(token!==academicToken||session!==sessionSerial||serial!==loadSerial)return;
+  academicMembers=members.docs.map(d=>({...d.data(),id:d.id})).filter(m=>m.institutionId===id).sort((a,b)=>String(a.userName||"").localeCompare(String(b.userName||""),"pt-BR"));
+  academicLinks=links.docs.map(d=>({...d.data(),userId:d.id}));
+  academicConnection="ready";
+  if(preferred&&academicMembers.some(m=>m.id===preferred)){
+   academicSelected=preferred;
+   if(academicMembers.find(m=>m.id===preferred)?.memberRole==="responsavel")await loadGuardian();
+  }
+ }catch(error){
+  if(token!==academicToken||session!==sessionSerial||serial!==loadSerial)return;
+  academicConnection="error";toast("Não foi possível consultar os vínculos: "+friendlyAuthError(error),"error");
+ }finally{if(token===academicToken&&session===sessionSerial&&serial===loadSerial&&current==="academic")render();}
+}
+async function loadGuardian(){
+ if(!canManage||!activePeriod||busy)return;
+ const m=academicMembers.find(x=>x.id===academicSelected);
+ if(!m||m.memberRole!=="responsavel")return;
+ const id=activeInstitution.id,key=activePeriod.id,session=sessionSerial,serial=loadSerial,token=++guardianToken;
+ guardianConnection="loading";guardianLinks=[];render();
+ try{
+  const result=await portal.guardianLinks(id,key,m.userId);
+  if(token!==guardianToken||session!==sessionSerial||serial!==loadSerial)return;
+  guardianLinks=result.docs.map(s=>({...s.data(),studentUserId:s.id}));guardianConnection="ready";
+ }catch(error){
+  if(token!==guardianToken||session!==sessionSerial||serial!==loadSerial)return;
+  guardianConnection="error";toast("Não foi possível consultar as autorizações: "+friendlyAuthError(error),"error");
+ }finally{if(token===guardianToken&&session===sessionSerial&&serial===loadSerial&&current==="academic")render();}
+}
+async function academicAction(action,requestedId){
+ if(!canManage||!activePeriod||busy||current!=="academic")return;
+ if(action==="reload")return loadAcademic(academicSelected);
+ if(academicConnection!=="ready")return;
+ if(action==="select"){
+  ++guardianToken;guardianConnection="loading";guardianLinks=[];
+  academicSelected=academicMembers.find(m=>m.id===requestedId)?.id||null;render();
+  if(academicMembers.find(m=>m.id===academicSelected)?.memberRole==="responsavel")await loadGuardian();
+  return;
+ }
+ if(!["save","remove","addGuardian","removeGuardian"].includes(action))return;
+ const m=academicMembers.find(x=>x.id===academicSelected);if(!m)return;
+ const id=activeInstitution.id,key=activePeriod.id,session=sessionSerial,serial=loadSerial;
+ let target="",student=null;
+ if(action==="save"){
+  if(m.status!=="ativo"||!["professor","estudante"].includes(m.memberRole))return;
+  target=root.querySelector("#academicTarget")?.value||"";
+  const list=m.memberRole==="professor"?state.teachers:state.classes;
+  if(!list.some(x=>x.id===target))return toast("Selecione um cadastro acadêmico do período.","error");
+  if(m.memberRole==="professor"&&academicLinks.some(l=>l.kind==="professor"&&l.targetId===target&&l.userId!==m.userId&&academicMembers.some(a=>a.userId===l.userId&&a.id===l.membershipId&&a.status==="ativo"&&a.memberRole==="professor")))return toast("O cadastro docente já está associado a outra conta ativa.","error");
+  if(!confirm("Associar "+(m.userName||"a conta selecionada")+" ao cadastro selecionado neste período?"))return;
+ }
+ if(action==="remove"&&!confirm("Desvincular esta conta do cadastro acadêmico? A grade oficial geral e as aulas não serão alteradas."))return;
+ if(action==="addGuardian"){
+  if(m.status!=="ativo"||m.memberRole!=="responsavel"||guardianConnection!=="ready")return;
+  const studentId=root.querySelector("#academicStudent")?.value||"";
+  student=academicMembers.find(x=>x.id===studentId&&x.status==="ativo"&&x.memberRole==="estudante");
+  if(!student||!academicLinks.some(l=>l.kind==="estudante"&&l.userId===student.userId&&l.membershipId===student.id))return toast("Vincule primeiro um estudante ativo à turma deste período.","error");
+  if(!confirm("Confirma que "+(m.userName||"o responsável")+" tem autorização para acompanhar "+(student.userName||"o estudante")+"?"))return;
+ }
+ if(action==="removeGuardian"){
+  if(m.memberRole!=="responsavel"||!guardianLinks.some(g=>g.studentUserId===requestedId)||!confirm("Revogar a autorização de consulta individual deste estudante?"))return;
+ }
+ busy=true;document.querySelector("#institutionSelector").disabled=true;document.querySelector("#periodSelector").disabled=true;
+ root.querySelectorAll("button,input,select").forEach(el=>el.disabled=true);
+ try{
+  if(action==="save")await portal.saveAcademicLink(id,key,m.id,target);
+  if(action==="remove")await portal.removeAcademicLink(id,key,m.userId);
+  if(action==="addGuardian")await portal.saveGuardianLink(id,key,m.id,student.id);
+  if(action==="removeGuardian")await portal.removeGuardianLink(id,key,m.userId,requestedId);
+  if(session!==sessionSerial||serial!==loadSerial)return;
+  toast(action==="remove"||action==="removeGuardian"?"Vínculo revogado.":"Vínculo acadêmico salvo.");
+  busy=false;await loadAcademic(m.id);
+ }catch(error){if(session===sessionSerial&&serial===loadSerial){busy=false;toast("Não foi possível concluir: "+friendlyAuthError(error),"error");render();}}
+ finally{if(session===sessionSerial&&serial===loadSerial){busy=false;document.querySelector("#institutionSelector").disabled=false;document.querySelector("#periodSelector").disabled=false;}}
+}
+async function personalAction(action){
+ if(!activeInstitution||busy||current!=="personal")return;
+ if(action==="refresh"){await selectInstitution(activeInstitution.id,activePeriod?.id||null,"personal");return;}
+ if(action==="general"){goView("official");return;}
+ if(action==="manage"){goView("academic");return;}
+ if(action==="print"&&personalConnection==="ready"&&publicationConnection==="ready"){
+  const selected=personalSelection(officialPublication,personalRole(),personalLinks,personalSelected);
+  if(selected?.target&&selected.lessons.length)window.print();
+ }
 }
 async function loadHistory(){
  if(!canManage||!activePeriod||busy)return;
@@ -444,7 +573,7 @@ function render() {
   if(!allowedView(current))current=canManage?"periods":"official";
   document.querySelector("#pageTitle").textContent = titles[current];
   document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===current));
-  root.innerHTML = current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
+  root.innerHTML = current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),officialPublication,publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
     (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):
     current==="consultation"?renderConsultation(state,activeInstitution.name+" — "+(activePeriod?.name||"")+" — RASCUNHO (não oficial)",consultationFilters,false,institutionLogo):
     current==="spaces"?renderSpaces(state,canEdit):
@@ -452,6 +581,7 @@ function render() {
     renderView(current,state,validate(state),canEdit));
   if(current==="schedule"){const cl=state.classes.find(c=>c.id===state.selectedClassId)||state.classes[0];root.innerHTML=heading(activeInstitution.name+" — "+(activePeriod?.name||""),"RASCUNHO (não oficial)",cl?.name||"",institutionLogo,"schedule-print-heading")+root.innerHTML;}
   bindCommon();
+  if(current==="personal"){const student=root.querySelector("#personalStudent");if(student)student.onchange=()=>{personalSelected=student.value;render();};}
   if(current==="history"){
     const rev=root.querySelector("#historyRevision");if(rev)rev.onchange=()=>{historySelected=rev.value;render();};
   }
@@ -473,7 +603,7 @@ function bindCommon(){
   root.querySelector("#importBtn")?.addEventListener("click",importBackup);
   root.querySelector("#tableSearch")?.addEventListener("input",e=>{
     const term=e.target.value.toLocaleLowerCase("pt-BR");
-    root.querySelectorAll(".data-table tbody tr").forEach(row=>row.hidden=!row.textContent.toLocaleLowerCase("pt-BR").includes(term));
+    root.querySelectorAll(current==="academic"?"#academicMembersTable tbody tr":".data-table tbody tr").forEach(row=>row.hidden=!row.textContent.toLocaleLowerCase("pt-BR").includes(term));
   });
   root.querySelector("#classFilter")?.addEventListener("change",e=>{state.selectedClassId=e.target.value;render()});
   root.querySelector("#settingsForm")?.addEventListener("submit",e=>{e.preventDefault();saveSettings()});
@@ -481,6 +611,8 @@ function bindCommon(){
 root.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if(!b||busy||!activeInstitution)return;
+  if(b.dataset.academic){academicAction(b.dataset.academic,b.dataset.id);return;}
+  if(b.dataset.personal){personalAction(b.dataset.personal);return;}
   if(b.dataset.pub){publicationAction(b.dataset.pub);return;}
   if(b.dataset.period){periodAction(b.dataset.period,b.dataset.id);return;}
   if(current==="history"&&canManage&&historyConnection==="ready"&&historyRows.length&&b.dataset.report==="print"){window.print();return;}
