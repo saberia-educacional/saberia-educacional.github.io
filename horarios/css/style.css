@@ -106,3 +106,12 @@ button:disabled{cursor:not-allowed;opacity:.55;transform:none!important}.form-er
  .daily-sheet .data-table,.daily-history-output .data-table{font-size:10pt;min-width:0}
  .daily-sheet .data-table td,.daily-history-output .data-table td{font-size:9pt}
 }
+
+/* V15 — solicitações docentes */
+.request-form{margin-bottom:16px}.request-list{display:grid;gap:12px;margin-top:12px}
+.request-card{border:1px solid #dbe4ef;border-radius:11px;background:#fff;padding:15px;line-height:1.55;font-size:13px}
+.request-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.request-card-head strong{font-size:15px;color:#173d69}.request-card-head small{display:block;color:#64748b;font-size:11px;margin-top:2px}
+.request-card p{margin:9px 0}.request-reason{background:#f4f7fb;border-radius:6px;padding:8px 10px;overflow-wrap:anywhere}
+.request-status{border-radius:5px;white-space:nowrap;padding:4px 8px;font-size:11px;font-weight:700;background:#e8edf3;color:#53657b}
+.request-pendente{background:#fff1d7;color:#875c16}.request-aprovada{background:#dff4eb;color:#196447}.request-recusada{background:#fbe3e3;color:#9e3030}.request-focused{outline:2px solid #4779c5;outline-offset:1px}
+.request-card .toolbar{margin-bottom:0}

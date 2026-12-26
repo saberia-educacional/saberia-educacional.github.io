@@ -1,5 +1,5 @@
 // V14: motor de ocorrências por data. Não grava a grade semanal.
-import {dayKey,available,eligible,spaceRule,spaceSuitable,spacesOf} from "./planner.js?v=10";
+import {dayKey,available,eligible,spaceRule,spaceSuitable,spacesOf,slotShift,shiftName} from "./planner.js?v=10";
 import {slotsOverlap} from "./validation.js?v=10";
 export const DAILY_LIMIT=500;
 export const TYPES={substituir:"Substituição",cancelar:"Cancelamento",remanejar:"Remanejamento",repor:"Reposição",revogar:"Revogação"};
@@ -88,7 +88,7 @@ function validateResources(s,draft,date,slot,l,teacherId,spaceId){
  }
  return {teacherName:cleanName(t.name),spaceName:room?cleanName(room.name):""};
 }
-export function prepareDailyEvent(s,draft,period,events,input,id){
+export function prepareDailyEvent(s,draft,period,events,input,id,{publicPreview=false}={}){
  if(!Array.isArray(events)||events.length>=DAILY_LIMIT)throw Error("Limite de "+DAILY_LIMIT+" registros nesta revisão atingido. Consulte o gestor geral antes de registrar novas alterações.");
  if(period.status!=="aberto"||period.publicationStatus!=="publicado")throw Error("Somente um período aberto com horário oficial publicado pode receber alterações.");
  const eventId=cleanId(id),type=String(input.type),reason=cleanReason(input.reason);
@@ -126,7 +126,15 @@ export function prepareDailyEvent(s,draft,period,events,input,id){
  if(type==="substituir"&&teacherId===l.teacherId)throw Error("Escolha um professor substituto diferente do titular.");
  if(type==="remanejar"&&targetDate===sourceDate&&slot===l.slot&&spaceId===(l.spaceId||"")&&teacherId===l.teacherId)throw Error("Selecione uma alteração de data, período, professor ou espaço.");
  if(type==="repor"&&targetDate===sourceDate&&slot===l.slot)throw Error("A reposição deve ocorrer em outro período ou data.");
- const names=type==="cancelar"?{teacherName:cleanName(named(s.teachers,l.teacherId)),spaceName:l.spaceId?cleanName(named(s.spaces,l.spaceId)):""}:validateResources(s,draft,targetDate,slot,l,teacherId,spaceId);
+ const previewNames=()=>{
+  const t=s.teachers.find(x=>x.id===teacherId),c=s.classes.find(x=>x.id===l.classId);
+  const room=s.spaces.find(x=>x.id===spaceId);
+  if(!t||!c)throw Error("Selecione um professor da grade oficial.");
+  if(c.shift&&shiftName(c.shift)!==slotShift(s.slots[slot]))throw Error("Turno incompatível com a turma.");
+  if((spaceId&&!room)||(!spaceId&&l.spaceId))throw Error("Selecione um espaço da grade oficial.");
+  return {teacherName:cleanName(t.name),spaceName:room?cleanName(room.name):""};
+ };
+ const names=type==="cancelar"?{teacherName:cleanName(named(s.teachers,l.teacherId)),spaceName:l.spaceId?cleanName(named(s.spaces,l.spaceId)):""}:publicPreview?previewNames():validateResources(s,draft,targetDate,slot,l,teacherId,spaceId);
  const event={id:eventId,type,sourceDate,sourceLessonId,targetDate,slot,teacherId,teacherName:names.teacherName,spaceId,spaceName:names.spaceName,reason,ref};
  if(type!=="cancelar")assertFree(s,[...events,event],targetDate,{...l,slot,teacherId,spaceId,occurrenceId:eventId});
  return event;
