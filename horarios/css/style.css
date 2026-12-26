@@ -45,3 +45,23 @@ button:disabled{cursor:not-allowed;opacity:.55;transform:none!important}.form-er
     print-color-adjust:exact;
   }
 }
+
+/* Consultas e impressão de relatórios — mantém as caixas e a faixa V6.2. */
+.report-heading{display:flex;align-items:center;gap:16px;margin:0 0 15px;padding:14px 16px;background:white;border:1px solid var(--line);border-radius:12px}.report-logo{width:112px;height:auto;max-height:55px;object-fit:contain}.report-heading h2{font-size:17px;margin:0 0 3px}.report-heading h3{font-size:13px;margin:0;color:#365c8b}.report-heading p{color:#647188;font-size:11px;margin:4px 0 0}.report-print-sheet{margin-bottom:18px}.report-lesson{cursor:default;height:auto;min-height:56px;margin-bottom:3px}.report-lesson:last-child{margin-bottom:0}.report-interval{text-align:center;color:#9aa5b5;font-size:10px;background:#f3f5f8!important;vertical-align:middle!important}.report-grid-table td{height:68px}.report-table tfoot td,.report-table tfoot th{font-weight:700;background:#eef2f8;border-top:1px solid var(--line)}.available-day-options{margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:9px;font-size:12px;background:#f8faff}.available-day-options .toolbar{margin:8px 0 2px}.available-day-options .inline-check{gap:4px}.available-day-options input{width:16px;height:16px;accent-color:var(--blue)}
+@page sabReport{size:A4 landscape;margin:10mm}
+@media print{
+ .report-controls{display:none!important}.consultation-output{width:100%}
+ .report-print-sheet{page:sabReport;break-inside:auto;break-after:page;margin:0}
+ .report-print-sheet:last-child{break-after:auto}
+ .report-heading{padding:0 0 8px;border:0;border-bottom:1px solid #d9e0e9;border-radius:0;margin-bottom:8px;break-after:avoid}
+ .report-heading h2{font-size:14px}.report-heading h3{font-size:12px}.report-logo{width:90px;max-height:44px}
+ .report-card-scroll,.report-table{overflow:visible!important;border:0;padding:0;box-shadow:none}
+ .report-grid-table{min-width:0;width:100%;border-spacing:3px;table-layout:fixed}
+ .report-grid-table td{height:52px;padding:2px}.report-grid-table th:first-child{width:68px}
+ .report-lesson{min-height:42px;padding:5px;break-inside:avoid}
+ .report-grid-table tr,.report-table tr{break-inside:avoid}
+ .report-grid-table thead,.report-table thead{display:table-header-group}
+ .report-interval{background:transparent!important}
+ .report-table .data-table{min-width:0;font-size:11px}
+}
+@media print{body:has(.consultation-output) .readonly-notice{display:none!important}}

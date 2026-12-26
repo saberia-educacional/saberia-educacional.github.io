@@ -1,9 +1,12 @@
 import { defaults } from "./storage.js?v=6";
-import { renderView, slotRow } from "./views.js?v=6";
+import { renderView, slotRow } from "./views.js?v=9";
 import { bindSchedule } from "./schedule.js?v=2";
-import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=8";
-import { generatePlan, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues } from "./planner.js?v=8";
-import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=8";
+import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=9";
+import { generatePlan, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey } from "./planner.js?v=9";
+import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=9";
+import {renderConsultation,reportCSV} from "./consultation.js?v=9";
+import {readTeacherFile,prepareImport,csvEncode,TEMPLATE_ROWS,HEADERS} from "./import-teachers.js?v=9";
+import {renderImport} from "./import-ui.js?v=9";
 // Usa a sessão única do documento principal; nenhuma nova instância do Auth.
 let portal=null;
 try{
@@ -23,6 +26,10 @@ let current = "dashboard";
 let editing = null;
 let busy = false;
 let loadSerial = 0;
+let consultationFilters={mode:"class",day:"",shift:""},teacherImportPreview=null,teacherImportLoading=false,teacherImportName="",importSerial=0;
+function resetTeacherImport(){++importSerial;teacherImportPreview=null;teacherImportLoading=false;teacherImportName="";}
+function resetReports(){consultationFilters={mode:"class",day:"",shift:""};resetTeacherImport();}
+
 let proposal=null,progress=null,planToken=0,planningMode="preserve",previewClass=null,planError="";
 function resetPlanning(){++planToken;proposal=null;progress=null;previewClass=null;planError="";}
 const fingerprint=value=>JSON.stringify(value,(_,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
@@ -31,7 +38,7 @@ const planningFingerprint=s=>fingerprint(Object.fromEntries(["teachers","classes
 let sessionSerial = 0;
 const root = document.querySelector("#viewRoot");
 const dialog = document.querySelector("#editDialog");
-const titles = {dashboard:"Painel geral",schedule:"Montar horários",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
+const titles = {dashboard:"Painel geral",schedule:"Montar horários",consultation:"Consultas de horários",teacherImport:"Importar professores",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
 
 function toast(msg, kind="normal") {
   const el = document.createElement("div");
@@ -122,7 +129,7 @@ async function getUserInstitutions(user) {
 }
 
 async function initializeUser(user) {
-  resetPlanning();planningMode="preserve";
+  resetPlanning();resetReports();planningMode="preserve";
   currentUser = user;
   if(dialog.open)dialog.close();
   root.innerHTML="";
@@ -175,7 +182,7 @@ async function selectInstitution(institutionId) {
   if(busy)return;
   const institution=institutions.find(i=>i.id===institutionId);
   if(!institution)return;
-  resetPlanning();planningMode="preserve";
+  resetPlanning();resetReports();planningMode="preserve";
   const serial=++loadSerial, session=sessionSerial;
   activeInstitution=null; canEdit=false; state=defaults();
   if(dialog.open)dialog.close();
@@ -220,7 +227,7 @@ async function commit(change,successMessage){
   if(!activeInstitution||!canEdit||busy)return false;
   const institutionId=activeInstitution.id, uid=currentUser.uid, session=sessionSerial, serial=loadSerial;
   const before=structuredClone(state);
-  resetPlanning();
+  resetPlanning();resetTeacherImport();
   busy=true;
   document.querySelector("#institutionSelector").disabled=true;
   document.querySelector("#dialogSave").disabled=true;
@@ -253,8 +260,18 @@ function render() {
   if (!activeInstitution || busy) return;
   document.querySelector("#pageTitle").textContent = titles[current];
   document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===current));
-  root.innerHTML = (!canEdit ? '<div class="notice readonly-notice">Você está no modo de consulta. Para cadastrar ou alterar horários, solicite ao Administrador Institucional a permissão de gestão.</div>' : '') + (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):renderView(current,state,validate(state),canEdit));
+  root.innerHTML = (!canEdit ? '<div class="notice readonly-notice">Você está no modo de consulta. Para cadastrar ou alterar horários, solicite ao Administrador Institucional a permissão de gestão.</div>' : '') + (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):
+    current==="consultation"?renderConsultation(state,activeInstitution.name,consultationFilters):
+    current==="teacherImport"?(canEdit?renderImport(teacherImportPreview,teacherImportLoading,teacherImportName):'<div class="notice">Importação restrita ao gestor institucional.</div>'):
+    renderView(current,state,validate(state),canEdit));
   bindCommon();
+  if(current==="consultation"){
+    const mode=root.querySelector("#consultMode"),id=root.querySelector("#consultId"),day=root.querySelector("#consultDay"),shift=root.querySelector("#consultShift");
+    if(mode)mode.onchange=()=>{consultationFilters.mode=mode.value;render();};
+    if(id)id.onchange=()=>{consultationFilters[consultationFilters.mode==="teacher"?"teacherId":"classId"]=id.value;render();};
+    if(day)day.onchange=()=>{consultationFilters.day=day.value;render();};
+    if(shift)shift.onchange=()=>{consultationFilters.shift=shift.value;render();};
+  }
   if(current==="planning"){
     const mode=root.querySelector("#generateMode");if(mode){mode.value=planningMode;mode.onchange=()=>{planningMode=mode.value;proposal=null;planError="";render()};}
     const sel=root.querySelector("#previewClass");if(sel)sel.onchange=()=>{previewClass=sel.value;render()};
@@ -274,6 +291,8 @@ root.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if(!b||busy||!activeInstitution)return;
   if(b.dataset.view){current=b.dataset.view;render();}
+  else if(b.dataset.report){if(b.dataset.report==="print")window.print();else if(b.dataset.report==="csv")download("saberia-carga-docente.csv",reportCSV(state),"text/csv;charset=utf-8");}
+  else if(b.dataset.importTeacher)teacherImportAction(b.dataset.importTeacher);
   else if(b.dataset.plan)planningAction(b.dataset.plan,b.dataset.index);
   else if(b.dataset.availability)openAvailability(b.dataset.availability);
   else if(b.dataset.add)openEditor(b.dataset.add);
@@ -369,7 +388,9 @@ document.querySelector("#editForm").addEventListener("submit",async e=>{
       const allowed=teacherShifts(t).allowed;
       const blocked=(Array.isArray(t.unavailable)?t.unavailable:[]).filter(x=>state.slots[x.slot]&&!allowed.includes(slotShift(state.slots[x.slot])));
       for(const key of Object.keys(obj)){const match=/^blocked_(\d+)_(\d+)$/.exec(key);if(match)blocked.push({day:Number(match[1]),slot:Number(match[2])});}
-      saved=await commit(()=>{t.unavailable=blocked},"Disponibilidade salva.");
+      const dayFields=Array.from(document.querySelectorAll?.('#dialogFields input[name^="available_day_"]')||[]);
+      const availableDays=dayFields.length?state.days.filter((_,i)=>Object.hasOwn(obj,"available_day_"+i)).map(dayKey):t.availableDays;
+      saved=await commit(()=>{t.unavailable=blocked;if(Array.isArray(availableDays))t.availableDays=availableDays;},"Disponibilidade salva.");
     }
     if(saved&&dialog.open)dialog.close();else if(dialog.open){feedback.textContent="Não foi possível salvar. Confira a conexão e as permissões.";feedback.hidden=false;}
     return;
@@ -398,13 +419,50 @@ async function removeRecord(type,id){
   await commit(()=>{state[type]=state[type].filter(x=>x.id!==id)},"Registro excluído.");
 }
 function download(name,data,type){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+async function teacherImportAction(name){
+  if(!canEdit||busy||!activeInstitution||current!=="teacherImport")return;
+  if(name==="template"){download("modelo-professores-saberia.csv",csvEncode([HEADERS,HEADERS.map(()=>"")]),"text/csv;charset=utf-8");return;}
+  if(name==="example"){download("exemplo-professores-saberia.csv",csvEncode(TEMPLATE_ROWS),"text/csv;charset=utf-8");return;}
+  if(name==="discard"){resetTeacherImport();render();return;}
+  if(teacherImportLoading||progress)return;
+  if(name==="preview"){
+    const file=root.querySelector("#teacherFile")?.files?.[0];
+    if(!file)return toast("Selecione uma planilha CSV ou XLSX.","error");
+    const snapshot=structuredClone(state),token=++importSerial,session=sessionSerial,serial=loadSerial;
+    teacherImportPreview=null;teacherImportLoading=true;teacherImportName=file.name;render();
+    try{
+      const rows=await readTeacherFile(file);
+      if(token!==importSerial||session!==sessionSerial||serial!==loadSerial)return;
+      const result=prepareImport(snapshot,rows);
+      if(planningFingerprint(snapshot)!==planningFingerprint(state))throw new Error("Os dados mudaram. Importe novamente.");
+      teacherImportPreview={...result,sourceFingerprint:planningFingerprint(snapshot)};
+    }catch(error){if(token===importSerial)teacherImportPreview={errors:[error.message],warnings:[]};}
+    finally{if(token===importSerial){teacherImportLoading=false;render();}}
+    return;
+  }
+  if(name==="apply"&&teacherImportPreview&&!teacherImportPreview.errors.length&&teacherImportPreview.state){
+    const p=teacherImportPreview,session=sessionSerial,serial=loadSerial,institutionId=activeInstitution.id;
+    if(p.sourceFingerprint!==planningFingerprint(state)){resetTeacherImport();render();return toast("Os dados mudaram. Importe novamente.","error");}
+    if(!confirm("Confirmar a importação desta planilha na instituição atual? Os vínculos existentes não correspondentes e a grade salva serão mantidos."))return;
+    teacherImportLoading=true;render();
+    try{
+      const latest=await portal.schedule(institutionId);
+      if(session!==sessionSerial||serial!==loadSerial||teacherImportPreview!==p)return;
+      const remote={...defaults(),...(latest.exists()?latest.data().data:{})};
+      if(planningFingerprint(remote)!==p.sourceFingerprint){resetTeacherImport();render();return toast("Os dados no Firestore mudaram. Reabra a instituição e importe novamente.","error");}
+      const saved=await commit(()=>{state={...state,teachers:p.state.teachers,subjects:p.state.subjects,curriculum:p.state.curriculum}},"Professores e distribuições importados.");
+      if(saved){current="teachers";render();}
+    }catch(error){toast("Falha ao confirmar a importação: "+friendlyAuthError(error),"error");}
+    finally{if(session===sessionSerial&&serial===loadSerial){teacherImportLoading=false;render();}}
+  }
+}
 async function action(name){
   if(!activeInstitution||busy)return;
-  if(name==="print")window.print();
+  if(name==="print"){if(current==="reports"){consultationFilters.mode="class";consultationFilters.classId=state.selectedClassId;current="consultation";render();}else window.print();}
   if(name==="export")download("saberia-horarios-backup.json",JSON.stringify({institutionId:activeInstitution.id,institutionName:activeInstitution.name,data:state},null,2),"application/json");
   if(name==="csv"){
     const rows=[["Turma","Disciplina","Professor","Dia","Período","Início","Término"],...state.lessons.map(l=>[state.classes.find(x=>x.id===l.classId)?.name,state.subjects.find(x=>x.id===l.subjectId)?.name,state.teachers.find(x=>x.id===l.teacherId)?.name,state.days[l.day],state.slots[l.slot]?.name,state.slots[l.slot]?.start,state.slots[l.slot]?.end])];
-    download("horarios.csv",rows.map(r=>r.map(v=>`"${String(v??"").replaceAll('"','""')}"`).join(";")).join("\n"),"text/csv;charset=utf-8");
+    download("horarios.csv",csvEncode(rows),"text/csv;charset=utf-8");
   }
   if(name==="seed"){
     if(!canEdit)return;
@@ -542,7 +600,7 @@ if(!portal){
 }else try{portal.subscribe(user=>{
   if(user) initializeUser(user);
   else {
-    ++sessionSerial;++loadSerial;busy=false;resetPlanning();
+    ++sessionSerial;++loadSerial;busy=false;resetPlanning();resetReports();
     if(dialog.open)dialog.close();editing=null;state=defaults();root.innerHTML="";
     currentUser=null;userProfile=null;managerScopeId=null;institutions=[];activeInstitution=null;canEdit=false;
     document.body.classList.remove("read-only");

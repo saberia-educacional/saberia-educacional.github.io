@@ -22,8 +22,16 @@ export function teacherLimit(t){
  if(t?.workload===""||t?.workload===null||t?.workload===undefined)return Infinity;
  const n=Number(t.workload);return Number.isInteger(n)&&n>=0?n:NaN;
 }
+export function dayKey(value){
+ const n=normalize(value).replace(/[- ]?feira$/,"").trim();
+ const aliases={seg:"segunda","2a":"segunda",ter:"terca","3a":"terca",qua:"quarta","4a":"quarta",qui:"quinta","5a":"quinta",sex:"sexta","6a":"sexta",sab:"sabado",dom:"domingo"};
+ return aliases[n]||n;
+}
+export function dayAllowed(t,dayName){
+ return !Array.isArray(t?.availableDays)||t.availableDays.some(d=>dayKey(d)===dayKey(dayName));
+}
 export function available(t,day,slot,s){
- if(!t||!s.slots[slot]||s.slots[slot].break||!s.days[day])return false;
+ if(!t||!s.slots[slot]||s.slots[slot].break||!s.days[day]||!dayAllowed(t,s.days[day]))return false;
  const shifts=teacherShifts(t);if(shifts.invalid.length||!shifts.allowed.includes(slotShift(s.slots[slot])))return false;
  return !(Array.isArray(t.unavailable)&&t.unavailable.some(x=>x.day===day&&x.slot===slot));
 }
