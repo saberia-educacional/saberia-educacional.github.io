@@ -4,10 +4,11 @@ import { bindSchedule } from "./schedule.js?v=10";
 import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=10";
 import { generatePlan, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=10";
 import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=10";
-import {renderConsultation,reportCSV} from "./consultation.js?v=10";
+import {renderConsultation,reportCSV} from "./consultation.js?v=11";
 import {readTeacherFile,prepareImport,csvEncode,TEMPLATE_ROWS,HEADERS} from "./import-teachers.js?v=10";
 import {renderImport} from "./import-ui.js?v=10";
 import {renderSpaces,spaceFields,spaceAvailabilityFields} from "./spaces-ui.js?v=10";
+import {renderPublication,publicationProblems} from "./publication-ui.js?v=11";
 // Usa a sessão única do documento principal; nenhuma nova instância do Auth.
 let portal=null;
 try{
@@ -27,6 +28,49 @@ let current = "dashboard";
 let editing = null;
 let busy = false;
 let loadSerial = 0;
+let officialPublication=null,publicationConnection="loading",publicationPeriod="",officialFilters={mode:"class",day:"",shift:""};
+let stopPublication=null,watchSerial=0,draftUpdatedAt=null,draftSavedAfterLoad=false;
+function resetPublication(){
+ ++watchSerial;
+ if(stopPublication){stopPublication();stopPublication=null;}
+ officialPublication=null;publicationConnection="loading";publicationPeriod="";
+ officialFilters={mode:"class",day:"",shift:""};draftUpdatedAt=null;draftSavedAfterLoad=false;
+}
+function watchOfficial(){
+ if(!activeInstitution)return;
+ if(stopPublication){stopPublication();stopPublication=null;}
+ const token=++watchSerial,session=sessionSerial,serial=loadSerial;
+ publicationConnection="loading";officialPublication=null;if(current==="official")render();
+ const valid=()=>token===watchSerial&&session===sessionSerial&&serial===loadSerial;
+ try{
+  stopPublication=portal.watchPublication(activeInstitution.id,snap=>{
+   if(!valid())return;
+   officialPublication=snap&&snap.exists()?snap.data():null;
+   publicationConnection=snap?"ready":"offline";
+   if(officialPublication?.period&&!publicationPeriod)publicationPeriod=officialPublication.period;
+   if(current==="official")render();
+   if(!canEdit)setSaveState(snap?"● Consulta oficial sincronizada":"● Aguardando conexão",!snap);
+  },error=>{
+   if(!valid())return;
+   officialPublication=null;publicationConnection="error";
+   if(current==="official")render();
+   if(!canEdit)setSaveState("● Falha na consulta oficial",true);
+   console.error("Falha ao consultar a publicação:",error);
+  });
+ }catch(error){
+  officialPublication=null;publicationConnection="error";
+  if(current==="official")render();
+  if(!canEdit)setSaveState("● Falha na consulta oficial",true);
+  console.error(error);
+ }
+}
+function officialDraftChanged(){
+ const published=officialPublication?.sourceUpdatedAt;
+ if(!published)return false;
+ if(draftSavedAfterLoad)return true;
+ if(!draftUpdatedAt)return false;
+ return published.seconds!==draftUpdatedAt.seconds||published.nanoseconds!==draftUpdatedAt.nanoseconds;
+}
 let consultationFilters={mode:"class",day:"",shift:""},teacherImportPreview=null,teacherImportLoading=false,teacherImportName="",importSerial=0;
 function resetTeacherImport(){++importSerial;teacherImportPreview=null;teacherImportLoading=false;teacherImportName="";}
 function resetReports(){consultationFilters={mode:"class",day:"",shift:""};resetTeacherImport();}
@@ -39,7 +83,7 @@ const planningFingerprint=s=>fingerprint(Object.fromEntries(["teachers","classes
 let sessionSerial = 0;
 const root = document.querySelector("#viewRoot");
 const dialog = document.querySelector("#editDialog");
-const titles = {dashboard:"Painel geral",schedule:"Montar horários",consultation:"Consultas de horários",spaces:"Salas e laboratórios",teacherImport:"Importar professores",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
+const titles = {official:"Horários oficiais",dashboard:"Painel geral",schedule:"Montar horários",consultation:"Consultas de horários",spaces:"Salas e laboratórios",teacherImport:"Importar professores",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
 
 function toast(msg, kind="normal") {
   const el = document.createElement("div");
@@ -130,7 +174,7 @@ async function getUserInstitutions(user) {
 }
 
 async function initializeUser(user) {
-  resetPlanning();resetReports();planningMode="preserve";
+  resetPlanning();resetReports();resetPublication();planningMode="preserve";
   currentUser = user;
   if(dialog.open)dialog.close();
   root.innerHTML="";
@@ -183,7 +227,7 @@ async function selectInstitution(institutionId) {
   if(busy)return;
   const institution=institutions.find(i=>i.id===institutionId);
   if(!institution)return;
-  resetPlanning();resetReports();planningMode="preserve";
+  resetPlanning();resetReports();resetPublication();planningMode="preserve";
   const serial=++loadSerial, session=sessionSerial;
   activeInstitution=null; canEdit=false; state=defaults();
   if(dialog.open)dialog.close();
@@ -197,19 +241,23 @@ async function selectInstitution(institutionId) {
   setSaveState("● Carregando dados...");
   root.innerHTML='<div class="notice">Carregando os horários da instituição…</div>';
   try {
-    const scheduleSnap=await portal.schedule(institutionId);
+    const manager=userProfile?.role==="admin_geral"||(managerScopeId===institutionId&&institution.managerUserId===currentUser.uid);
+    // Não consulta o rascunho de planejamento para um membro sem gestão.
+    const scheduleSnap=manager?await portal.schedule(institutionId):null;
     if(serial!==loadSerial||session!==sessionSerial)return;
-    if(scheduleSnap.exists()){
-      state={...defaults(),...(scheduleSnap.data().data||{})};
+    if(scheduleSnap?.exists()){
+      state={...defaults(),...(scheduleSnap.data().data||{})};draftUpdatedAt=scheduleSnap.data().updatedAt||null;
       for(const k of ["teachers","classes","subjects","slots","days","lessons","spaces"])if(!Array.isArray(state[k]))throw new Error("Dados acadêmicos inválidos na instituição.");
     }
     activeInstitution=institution;
-    canEdit=userProfile?.role==="admin_geral"||(managerScopeId===institutionId&&institution.managerUserId===currentUser.uid);
+    canEdit=manager;
     document.body.classList.toggle("read-only",!canEdit);
-    document.querySelector("#sidebarStatus").textContent=canEdit?"Edição institucional habilitada":"Acesso de consulta";
-    document.querySelector("#backupBtn").disabled=false;
-    current="dashboard"; render();
-    setSaveState(scheduleSnap.exists()?"● Dados sincronizados com o Firestore":"● Nenhum horário cadastrado");
+    document.querySelector("#sidebarStatus").textContent=canEdit?"Edição institucional habilitada":"Consulta do horário oficial";
+    const backup=document.querySelector("#backupBtn");backup.disabled=!canEdit;backup.hidden=!canEdit;
+    document.querySelectorAll("#navigation [data-view]").forEach(b=>b.hidden=!canEdit&&b.dataset.view!=="official");
+    current=canEdit?"dashboard":"official"; render();
+    setSaveState(canEdit?(scheduleSnap.exists()?"● Rascunho sincronizado":"● Nenhum horário cadastrado"):"● Consultando publicação...");
+    watchOfficial();
   }catch(error){
     if(serial!==loadSerial||session!==sessionSerial)return;
     activeInstitution=null;canEdit=false;state=defaults();
@@ -239,7 +287,8 @@ async function commit(change,successMessage){
     root.querySelectorAll("button,input,select").forEach(el=>el.disabled=true);
     await portal.saveSchedule(institutionId,payload);
     if(session!==sessionSerial||serial!==loadSerial)return false;
-    setSaveState("● Salvo no Firestore");
+    draftSavedAfterLoad=true;
+    setSaveState("● Rascunho salvo no Firestore");
     if(successMessage)toast(successMessage);
     return true;
   }catch(error){
@@ -259,20 +308,26 @@ async function commit(change,successMessage){
 }
 function render() {
   if (!activeInstitution || busy) return;
+  if(!canEdit)current="official";
   document.querySelector("#pageTitle").textContent = titles[current];
   document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===current));
-  root.innerHTML = (!canEdit ? '<div class="notice readonly-notice">Você está no modo de consulta. Para cadastrar ou alterar horários, solicite ao Administrador Institucional a permissão de gestão.</div>' : '') + (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):
-    current==="consultation"?renderConsultation(state,activeInstitution.name,consultationFilters):
+  root.innerHTML = current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged()):
+    (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):
+    current==="consultation"?renderConsultation(state,activeInstitution.name+" — RASCUNHO (não oficial)",consultationFilters):
     current==="spaces"?renderSpaces(state,canEdit):
     current==="teacherImport"?(canEdit?renderImport(teacherImportPreview,teacherImportLoading,teacherImportName):'<div class="notice">Importação restrita ao gestor institucional.</div>'):
     renderView(current,state,validate(state),canEdit));
   bindCommon();
-  if(current==="consultation"){
+  if(current==="official"){
+    const p=root.querySelector("#publicationPeriod");if(p)p.oninput=()=>publicationPeriod=p.value;
+  }
+  if(current==="consultation"||current==="official"){
+    const filters=current==="official"?officialFilters:consultationFilters;
     const mode=root.querySelector("#consultMode"),id=root.querySelector("#consultId"),day=root.querySelector("#consultDay"),shift=root.querySelector("#consultShift");
-    if(mode)mode.onchange=()=>{consultationFilters.mode=mode.value;render();};
-    if(id)id.onchange=()=>{consultationFilters[consultationFilters.mode==="teacher"?"teacherId":consultationFilters.mode==="space"?"spaceId":"classId"]=id.value;render();};
-    if(day)day.onchange=()=>{consultationFilters.day=day.value;render();};
-    if(shift)shift.onchange=()=>{consultationFilters.shift=shift.value;render();};
+    if(mode)mode.onchange=()=>{filters.mode=mode.value;render();};
+    if(id)id.onchange=()=>{filters[filters.mode==="teacher"?"teacherId":filters.mode==="space"?"spaceId":"classId"]=id.value;render();};
+    if(day)day.onchange=()=>{filters.day=day.value;render();};
+    if(shift)shift.onchange=()=>{filters.shift=shift.value;render();};
   }
   if(current==="planning"){
     const mode=root.querySelector("#generateMode");if(mode){mode.value=planningMode;mode.onchange=()=>{planningMode=mode.value;proposal=null;planError="";render()};}
@@ -292,6 +347,8 @@ function bindCommon(){
 root.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if(!b||busy||!activeInstitution)return;
+  if(b.dataset.pub){publicationAction(b.dataset.pub);return;}
+  if(!canEdit){if(current==="official"&&b.dataset.report==="print"&&publicationConnection==="ready"&&officialPublication?.status==="publicado")window.print();return;}
   if(b.dataset.view){current=b.dataset.view;render();}
   else if(b.dataset.space)spaceAction(b.dataset.space,b.dataset.id);
   else if(b.dataset.report){if(b.dataset.report==="print")window.print();else if(b.dataset.report==="csv")download("saberia-carga-docente.csv",reportCSV(state),"text/csv;charset=utf-8");}
@@ -310,6 +367,48 @@ root.addEventListener("click",e=>{
   else if(b.hasAttribute("data-remove-slot")&&canEdit){b.closest("tr").remove();}
   else if(b.dataset.action&&b.dataset.action!=="saveSettings")action(b.dataset.action);
 });
+async function publicationAction(name){
+ if(!activeInstitution||busy||current!=="official")return;
+ if(name==="refresh"){
+  if(canEdit){await selectInstitution(activeInstitution.id);if(activeInstitution){current="official";render();}}
+  else watchOfficial();
+  return;
+ }
+ if(!canEdit||publicationConnection!=="ready"||!["publish","withdraw"].includes(name))return;
+ const period=publicationPeriod.trim(),rev=officialPublication?.revision||0;
+ if(name==="publish"){
+  if(!period||period.length>80)return toast("Informe o período letivo (até 80 caracteres).","error");
+  const problems=publicationProblems(state);if(problems.length)return toast(problems[0],"error");
+  if(!confirm("Publicar a revisão "+(rev+1)+" do período "+period+"? A versão oficial vigente será substituída. Os membros ativos da instituição terão acesso à nova grade."))return;
+ }else{
+  if(officialPublication?.status!=="publicado"||!confirm("Retirar o horário oficial da consulta dos membros? O rascunho será preservado."))return;
+ }
+ const id=activeInstitution.id,session=sessionSerial,serial=loadSerial;
+ busy=true;document.querySelector("#institutionSelector").disabled=true;
+ root.querySelectorAll("button, input, select").forEach(el=>el.disabled=true);
+ try{
+  if(name==="publish"){
+   const latest=await portal.scheduleFromServer(id);
+   if(session!==sessionSerial||serial!==loadSerial)return;
+   if(!latest.exists())throw new Error("Não há rascunho salvo.");
+   const remote={...defaults(),...latest.data().data},stamp=latest.data().updatedAt;
+   if(planningFingerprint(remote)!==planningFingerprint(state))throw new Error("O rascunho foi atualizado no Firestore. Recarregue a instituição e confira a grade.");
+   const problems=publicationProblems(remote);if(problems.length)throw new Error(problems[0]);
+   const revision=await portal.publishSchedule(id,period,{seconds:stamp.seconds,nanoseconds:stamp.nanoseconds},rev);
+   if(session!==sessionSerial||serial!==loadSerial)return;
+   draftUpdatedAt=stamp;draftSavedAfterLoad=false;
+   toast("Horário oficial publicado. Revisão "+revision+".");
+  }else{
+   await portal.withdrawSchedule(id,rev);
+   if(session!==sessionSerial||serial!==loadSerial)return;
+   toast("Publicação retirada. O rascunho permanece salvo.");
+  }
+  watchOfficial();
+ }catch(error){if(session===sessionSerial&&serial===loadSerial)toast("Não foi possível concluir: "+friendlyAuthError(error),"error");}
+ finally{
+  if(session===sessionSerial&&serial===loadSerial){busy=false;document.querySelector("#institutionSelector").disabled=false;render();}
+ }
+}
 async function saveSettings(){
   if(!canEdit||busy)return;
   const days=(root.querySelector("#daysInput")?.value||"").split(",").map(x=>x.trim()).filter(Boolean);
@@ -541,7 +640,7 @@ async function teacherImportAction(name){
   }
 }
 async function action(name){
-  if(!activeInstitution||busy)return;
+  if(!activeInstitution||busy||!canEdit)return;
   if(name==="print"){if(current==="reports"){consultationFilters.mode="class";consultationFilters.classId=state.selectedClassId;current="consultation";render();}else window.print();}
   if(name==="export")download("saberia-horarios-backup.json",JSON.stringify({institutionId:activeInstitution.id,institutionName:activeInstitution.name,data:state},null,2),"application/json");
   if(name==="csv"){
@@ -674,7 +773,7 @@ async function importBackup(){
   }catch(error){toast(`Não foi possível restaurar o backup: ${error.message}`,"error")}
 }
 
-document.querySelector("#navigation").addEventListener("click",e=>{const b=e.target.closest("[data-view]");if(b&&!busy&&activeInstitution){current=b.dataset.view;render();document.querySelector("#sidebar").classList.remove("open")}});
+document.querySelector("#navigation").addEventListener("click",e=>{const b=e.target.closest("[data-view]");if(b&&!busy&&activeInstitution&&(canEdit||b.dataset.view==="official")){current=b.dataset.view;render();document.querySelector("#sidebar").classList.remove("open")}});
 document.querySelector("#mobileMenu").onclick=()=>document.querySelector("#sidebar").classList.toggle("open");
 document.querySelector("#backupBtn").onclick=()=>action("export");
 dialog.querySelectorAll("[data-close-dialog]").forEach(b=>b.onclick=()=>{if(!busy)dialog.close()});
@@ -687,7 +786,7 @@ if(!portal){
 }else try{portal.subscribe(user=>{
   if(user) initializeUser(user);
   else {
-    ++sessionSerial;++loadSerial;busy=false;resetPlanning();resetReports();
+    ++sessionSerial;++loadSerial;busy=false;resetPlanning();resetReports();resetPublication();
     if(dialog.open)dialog.close();editing=null;state=defaults();root.innerHTML="";
     currentUser=null;userProfile=null;managerScopeId=null;institutions=[];activeInstitution=null;canEdit=false;
     document.body.classList.remove("read-only");
