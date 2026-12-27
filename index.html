@@ -498,7 +498,7 @@ function openHorarios(view=pendingHorariosView,context=null){
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- const params=new URLSearchParams({integrado:'18'});if(requested)params.set('view',requested);if(shared)params.set('share',shared);
+ const params=new URLSearchParams({integrado:'18.1'});if(requested)params.set('view',requested);if(shared)params.set('share',shared);
  if(context){for(const k of ['institution','period','day','request','student'])if(context[k])params.set(k,String(context[k]));}
  frame.src='./horarios/?'+params.toString();host.appendChild(frame);document.body.appendChild(host);
  return true;
@@ -609,6 +609,7 @@ window.getSaberiaHorariosSession=function(requester){
    horariosUnsubscribe=onAuthStateChanged(auth,user=>callback(user&&user.uid===uid?{uid:user.uid,email:user.email,displayName:user.displayName}:null));
   },
   profile(){return get('users',uid);},
+  async restrictedShareProfile(){assertSession();const snap=await getDocFromServer(doc(db,'users',uid));assertSession();return snap;},
   institution(id){return get('institutions',id);},
   branding(id){assertSession();return getDocFromServer(brandingRef(id));},
   preferredInstitution(){assertSession();return dashboardBrandId;},
@@ -811,8 +812,8 @@ window.getSaberiaHorariosSession=function(requester){
    const unsub=onSnapshot(sharedViewRef(token),{includeMetadataChanges:true},snap=>{
     if(closed)return;
     try{assertSession();
-     if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){onData(null);return;}
-     onData(snap.exists()&&snap.data().mode==='restricted'?snap.data():null);
+     if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){onData(null,false);return;}
+     onData(snap.exists()&&snap.data().mode==='restricted'?snap.data():null,true);
     }catch(error){if(!closed)onError(error);}
    },error=>{if(!closed)onError(error);});
    const stop=()=>{closed=true;unsub();if(horariosSharedUnsubscribe===stop)horariosSharedUnsubscribe=null;};
