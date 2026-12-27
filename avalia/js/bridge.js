@@ -1,6 +1,6 @@
-import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=1.2';
+import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=1.3';
 export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
- const {doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,serverTimestamp,runTransaction,onSnapshot}=sdk;
+ const {doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot}=sdk;
  let frame=null,uid=null,stopWatch=null;
  const userRef=u=>doc(db,'users',u),instRef=i=>doc(db,'institutions',i),scopeRef=u=>doc(db,'institution_manager_scopes',u);
  const memRef=(i,u)=>doc(db,'institution_memberships',i+'_'+u);
@@ -15,7 +15,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
-  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=1.2';host.append(frame);document.body.append(host);return true;
+  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=1.3';host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
@@ -79,11 +79,44 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    try{return await operation();}
    catch(error){
     if(error?.code!=='permission-denied'&&error?.code!=='unauthenticated')throw error;
-    console.warn('Avalia+ V1.2: operação recusada',{phase,code:error.code,...meta});
+    console.warn('Avalia+ V1.3: operação recusada',{phase,code:error.code,...meta});
     const e=new Error('O servidor recusou a operação.');
     e.code=error.code;e.avaliaPhase=phase;e.avaliaTargets=meta.targets;
     throw e;
    }
+  }
+  // Um único documento é atualizado. A regra avSameIdentity compara a
+  // versão enviada com resource.data.version + 1 atomicamente; uma versão
+  // desatualizada é negada mesmo sem uma leitura dentro de transação.
+  function teacherRecord(i,r){
+   if(!r||r.institutionId!==i||r.scope!=='docente'||r.createdBy!==capturedUid
+      ||typeof r.id!=='string'||!r.id||r.id.includes('/')
+      ||!Number.isSafeInteger(r.version)||r.version<1||r.version>=Number.MAX_SAFE_INTEGER)
+    throw Error('Avaliação docente inválida ou de outro usuário. Atualize a lista.');
+  }
+  async function teacherUpdate(i,r,fields,phase,meta={}){
+   teacherRecord(i,r);assert();
+   const ref=record(i,r.id);
+   const payload={...fields,updatedBy:capturedUid,updatedAt:serverTimestamp(),version:r.version+1};
+   try{
+    await savePhase(phase,()=>updateDoc(ref,payload),meta);
+   }catch(error){
+    // Uma recusa pode ser causada por uma versão anterior. Conferimos
+    // separadamente, sem repetir a escrita nem substituir a negativa original.
+    if(error?.code==='permission-denied'){
+     let timer;
+     try{
+      const current=await Promise.race([get(ref),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),3000);})]);
+      if(current&&(current.version!==r.version||current.archived!==r.archived)){
+       const conflict=Error('Registro atualizado em outra sessão ou arquivado. Atualize a lista.');
+       conflict.avaliaConflict=true;throw conflict;
+      }
+     }catch(check){if(check?.avaliaConflict)throw check;}
+     finally{clearTimeout(timer);}
+    }
+    throw error;
+   }
+   assert();
   }
   function watch(c,onLost){
    assert();if(stopWatch)stopWatch();
@@ -119,14 +152,21 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
     const scope=c.mode==='teacher'?'docente':'institucional';
     const validated=normalize(input,catalog,existing?.scope||scope);
     const normalized={...validated,targets:encodeTargets(validated.targets)};
-    // Criação é uma única gravação atômica; transações continuam obrigatórias
-    // na edição e no arquivamento, para detectar alterações concorrentes.
+    // Criação: uma gravação atômica. Edição docente: versão conferida pelas
+    // regras do servidor. Edição administrativa: mantém a transação anterior.
     if(!existing){
      assert();const ref=doc(evals(i)),stamp=serverTimestamp();
      const payload={...normalized,institutionId:i,createdBy:capturedUid,createdAt:stamp,
       updatedBy:capturedUid,updatedAt:stamp,version:1,archived:false};
      signal('AV-03');
      await savePhase('AV-03',()=>setDoc(ref,payload),{scope,targets:normalized.targets.length});
+    }else if(c.mode==='teacher'){
+     teacherRecord(i,existing);
+     if(existing.archived)throw Error('A avaliação está arquivada. Restaure antes de editar.');
+     const {scope:preservedScope,networkId:preservedNetworkId,...mutable}=normalized;
+     // Não enviamos autoria, instituição, abrangência, rede ou data de criação.
+     signal('AV-04D');
+     await teacherUpdate(i,existing,mutable,'AV-04D',{scope:'docente',targets:normalized.targets.length});
     }else{
      const ref=record(i,existing.id);
      signal('AV-04');
@@ -139,7 +179,12 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
     assert();signal('OK');
    },
    async archive(i,r,archived){
-    await context(i);
+    const c=await context(i);
+    if(typeof archived!=='boolean'||r.archived===archived)throw Error('Registro desatualizado. Atualize a lista.');
+    if(c.mode==='teacher'){
+     await teacherUpdate(i,r,{archived},'AV-05D',{scope:'docente'});
+     return;
+    }
     await runTransaction(db,async tx=>{
      assert();const ref=record(i,r.id),snap=await tx.get(ref),d=snap.data();
      if(!snap.exists()||d.version!==r.version||d.archived===archived)throw Error('Registro desatualizado. Atualize a lista.');
