@@ -1,4 +1,4 @@
-import {createProofUI} from './proofs-ui.js?v=4.0';
+import {createProofUI} from './proofs-ui.js?v=4.1';
 import {createQuestionUI} from './questions-ui.js?v=3.1';
 import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf} from './model.js?v=2.0';
 import {weekdays,todayISO,validDate,dateBR,monthOf,monthLabel,shiftMonth,calendarCells,addDays,overdue,cleanFilters,cleanAgenda,filterOptions,sortedRecords,agendaRecords,byDate,coincidences,managementCSV} from './planning.js?v=2.0';
