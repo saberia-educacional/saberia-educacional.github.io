@@ -27,8 +27,8 @@ function scheduleGrid(record,cl){
  }).join("")+'</td>').join(""))+'</tr>').join("");
  return '<div class="schedule-card shared-grid"><table class="schedule-grid report-grid-table"><thead><tr><th>PERÍODO</th>'+days.map(d=>'<th>'+esc(d.toUpperCase())+'</th>').join("")+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
-export function renderSharedViewer({record,mode,selected,status="ready"}){
- if(status!=="ready"||!validSharedRecord(record,mode))return '<div class="shared-empty" role="status"><h2>'+(status==="loading"?"Consultando horário…":"Horário indisponível")+'</h2><p>'+(status==="loading"?"Aguardando confirmação do servidor.":mode==="restricted"?"O link foi desativado, o horário foi retirado ou sua conta não tem acesso. Verifique o vínculo com a instituição.":"O link não está disponível, foi desativado ou o horário oficial foi retirado.")+'</p><button type="button" class="btn btn-light" data-view-share="refresh">Tentar novamente</button></div>';
+export function renderSharedViewer({record,mode,selected,status="ready",detail=""}){
+ if(status!=="ready"||!validSharedRecord(record,mode))return '<div class="shared-empty" role="status"><h2>'+(status==="loading"?"Consultando horário…":"Horário indisponível")+'</h2><p>'+(status==="loading"?"Aguardando confirmação do servidor.":mode==="restricted"?"O link foi desativado, o horário foi retirado ou sua conta não tem acesso. Verifique o vínculo com a instituição.":"O link não está disponível, foi desativado ou o horário oficial foi retirado.")+'</p>'+((mode==="restricted"&&status==="error"&&detail)?'<p class="muted">Código de diagnóstico: '+esc(detail)+'</p>':"")+'<button type="button" class="btn btn-light" data-view-share="refresh">Tentar novamente</button></div>';
  const entries=Object.entries(record.data.classes).filter(([,c])=>c.lessons.length).sort((a,b)=>String(a[1].name).localeCompare(String(b[1].name),"pt-BR"));
  if(!entries.length)return '<div class="shared-empty"><h2>Sem turmas disponíveis</h2></div>';
  const item=entries.find(([id])=>id===selected)||entries[0];

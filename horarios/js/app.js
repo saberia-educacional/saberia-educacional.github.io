@@ -20,7 +20,7 @@ import {buildManagerWorkbook,workbookLogo} from "./manager-xlsx.js?v=17";
 import {calendarBounds,inCalendarPeriod,validCalendarDate,normalizeCalendarInput,withCalendar,monthShift} from "./calendar.js?v=17";
 import {renderCalendar} from "./calendar-ui.js?v=17";
 import {SHARE_MODES,MAX_SHARE_CLASSES,validShareToken,validSharedRecord,shareUrl} from "./sharing.js?v=18";
-import {renderSharePanel,renderSharedViewer} from "./sharing-ui.js?v=18";
+import {renderSharePanel,renderSharedViewer} from "./sharing-ui.js?v=18.1";
 import {qrSvg} from "./qr-local.js?v=18";
 // Usa a sessão única do documento principal; nenhuma nova instância do Auth.
 let portal=null;
@@ -356,12 +356,22 @@ document.querySelectorAll("[data-back-saberia]").forEach(link=>link.addEventList
 document.querySelector("#gateLogout").addEventListener("click",logoutPortal);
 document.querySelector("#logoutBtn").addEventListener("click",logoutPortal);
 
-let restrictedRecord=null,restrictedSelected="",restrictedStatus="loading",restrictedStop=null,restrictedTimer=null,restrictedGeneration=0,restrictedVersion=0;
+let restrictedRecord=null,restrictedSelected="",restrictedStatus="loading",restrictedDiagnostic="",restrictedStop=null,restrictedTimer=null,restrictedGeneration=0,restrictedVersion=0;
 const restrictedRoot=document.querySelector("#restrictedShareRoot");
-function renderRestricted(){restrictedRoot.innerHTML=renderSharedViewer({record:restrictedRecord,mode:"restricted",selected:restrictedSelected,status:restrictedStatus});}
-function clearRestricted(status="loading"){++restrictedVersion;restrictedRecord=null;restrictedSelected="";restrictedStatus=status;renderRestricted();}
+function renderRestricted(){restrictedRoot.innerHTML=renderSharedViewer({record:restrictedRecord,mode:"restricted",selected:restrictedSelected,status:restrictedStatus,detail:restrictedDiagnostic});}
+function clearRestricted(status="loading",detail=""){++restrictedVersion;restrictedRecord=null;restrictedSelected="";restrictedStatus=status;restrictedDiagnostic=detail;renderRestricted();}
+function restrictedFailure(error){
+ const code=String(error?.code||"").split("/").pop();
+ const known=["permission-denied","unauthenticated","unavailable","deadline-exceeded","failed-precondition","not-found","resource-exhausted"];
+ const detail=known.includes(code)?code:"consulta-indisponivel";
+ clearRestricted("error",detail);
+}
 function resetRestricted(){++restrictedGeneration;if(restrictedStop)restrictedStop();restrictedStop=null;if(restrictedTimer)clearInterval(restrictedTimer);restrictedTimer=null;clearRestricted();}
-function acceptRestricted(record){if(validSharedRecord(record,"restricted")){++restrictedVersion;restrictedRecord=record;restrictedStatus="ready";renderRestricted();}else clearRestricted(record?"error":"loading");}
+function acceptRestricted(record,confirmed=true){
+ if(validSharedRecord(record,"restricted")){++restrictedVersion;restrictedRecord=record;restrictedStatus="ready";restrictedDiagnostic="";renderRestricted();}
+ else if(confirmed)clearRestricted("error",record?"grade-indisponivel":"link-indisponivel");
+ else clearRestricted("loading");
+}
 function startRestrictedViewer(){
  resetRestricted();
  document.querySelector("#authGate").hidden=true;document.querySelector("#appShell").hidden=true;document.querySelector("#restrictedShareShell").hidden=false;
@@ -370,10 +380,10 @@ function startRestrictedViewer(){
  async function verify(){
   if(!valid()||document.hidden)return;
   const version=restrictedVersion;
-  try{const record=await portal.restrictedShare(entrySharedToken);if(valid()&&version===restrictedVersion){if(record)acceptRestricted(record);else clearRestricted("error");}}
-  catch{if(valid()&&version===restrictedVersion)clearRestricted("error");}
+  try{const record=await portal.restrictedShare(entrySharedToken);if(valid()&&version===restrictedVersion)acceptRestricted(record,true);}
+  catch(error){if(valid()&&version===restrictedVersion)restrictedFailure(error);}
  }
- try{restrictedStop=portal.watchRestrictedShare(entrySharedToken,record=>{if(valid())acceptRestricted(record);},()=>{if(valid())clearRestricted("error");});}catch{clearRestricted("error");}
+ try{restrictedStop=portal.watchRestrictedShare(entrySharedToken,(record,confirmed)=>{if(valid())acceptRestricted(record,confirmed===true||!!record);},error=>{if(valid())restrictedFailure(error);});}catch(error){restrictedFailure(error);}
  restrictedTimer=setInterval(verify,60000);verify();
 }
 restrictedRoot.addEventListener("change",e=>{if(e.target.id==="sharedClass"&&restrictedRecord){restrictedSelected=e.target.value;renderRestricted();}});
@@ -439,7 +449,7 @@ async function initializeUser(user) {
   ++loadSerial;
   busy=false;
   try {
-    const profileSnap = await portal.profile();
+    const profileSnap = await (entrySharedToken&&portal.restrictedShareProfile?portal.restrictedShareProfile():portal.profile());
     if(session!==sessionSerial)return;
     if (!profileSnap.exists()) {
       showGate("Cadastro não localizado", "Sua conta está autenticada, mas não encontramos seu cadastro no SABERIA. Entre em contato com o Administrador Geral.");
@@ -450,6 +460,10 @@ async function initializeUser(user) {
       showGate(userProfile.status === "bloqueado" ? "Acesso bloqueado" : "Aguardando aprovação", userProfile.status === "bloqueado" ? "Seu acesso ao SABERIA está bloqueado. Procure o Administrador Geral." : "Sua conta ainda não foi aprovada pelo Administrador Geral. Depois da aprovação, entre novamente para acessar os horários.");
       return;
     }
+    // Para um link restrito, a regra do Firestore verifica a conta e o
+    // vínculo ativo na instituição do próprio token. Não criar índice nem
+    // consultar outras instituições antes da leitura autorizada.
+    if(entrySharedToken){startRestrictedViewer();return;}
     const foundInstitutions = await getUserInstitutions(user);
     if(session!==sessionSerial)return;
     institutions = foundInstitutions;
@@ -457,7 +471,6 @@ async function initializeUser(user) {
       showGate("Nenhuma instituição vinculada", "Sua conta está aprovada, mas ainda não possui vínculo ativo com uma instituição. Solicite ao Administrador Institucional um convite ou peça ao Administrador Geral para verificar seu vínculo.");
       return;
     }
-    if(entrySharedToken){startRestrictedViewer();return;}
     showApplication();
     populateInstitutionSelector();
     const preferred=portal.preferredInstitution?.();
