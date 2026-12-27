@@ -1,5 +1,5 @@
 import {esc} from './model.js?v=2.0';
-import {Q_TYPES,Q_DIFFICULTIES,Q_VISIBILITY,Q_MAX_IMAGE_BYTES,safeQuestionImage,optionLetter,cleanQuestionFilters,normalizeQuestion,canManageQuestion,questionAnswer,filterQuestions,questionDisciplines} from './questions-model.js?v=3.0';
+import {Q_TYPES,Q_DIFFICULTIES,Q_VISIBILITY,Q_MAX_IMAGE_BYTES,safeQuestionImage,optionLetter,cleanQuestionFilters,normalizeQuestion,canManageQuestion,questionAnswer,filterQuestions,questionDisciplines} from './questions-model.js?v=3.1';
 const $=id=>document.getElementById(id);
 const maps=(obj,all)=>'<option value="">'+esc(all)+'</option>'+Object.entries(obj).map(([k,v])=>'<option value="'+esc(k)+'">'+esc(v)+'</option>').join('');
 const clip=(v,n)=>String(v||'').length>n?String(v).slice(0,n-1)+'…':String(v||'');

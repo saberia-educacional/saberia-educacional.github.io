@@ -1,4 +1,4 @@
-// Banco de Questões V3.0 — normalized document payload and read-only helpers.
+// Banco de Questões V3.1 — normalized document payload and read-only helpers.
 export const Q_TYPES={multipla:'Múltipla escolha',vf:'Verdadeiro/Falso',discursiva:'Discursiva'};
 export const Q_DIFFICULTIES={facil:'Fácil',media:'Média',dificil:'Difícil'};
 export const Q_VISIBILITY={pessoal:'Pessoal (privada)',institucional:'Institucional (compartilhada)'};
@@ -23,7 +23,10 @@ export function normalizeQuestion(input){
  let options=[],correctIndex=-1,expectedAnswer='';
  if(type==='multipla'){
   if(!Array.isArray(input.options)||input.options.length<2||input.options.length>5)throw Error('Informe de 2 a 5 alternativas.');
-  options=input.options.map((v,i)=>text(v,1000,'Alternativa '+optionLetter(i),true));
+  // O formulário roda no iframe, mas o Firebase roda na janela principal.
+  // Array.map herdaria o Array do iframe, rejeitado pelo SDK. Array.from
+  // constrói uma lista nativa do contexto que executa esta normalização.
+  options=Array.from(input.options,(v,i)=>text(v,1000,'Alternativa '+optionLetter(i),true));
   if(new Set(options.map(v=>fold(v))).size!==options.length)throw Error('As alternativas devem ser distintas.');
  }else if(type==='vf')options=['Verdadeiro','Falso'];
  if(type!=='discursiva'){
