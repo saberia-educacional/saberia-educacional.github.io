@@ -4,7 +4,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="SABERIA HORÁRIOS — módulo institucional de organização de horários do ecossistema SABERIA EDUCACIONAL">
 <title>SABERIA HORÁRIOS | SABERIA EDUCACIONAL</title>
-<link rel="stylesheet" href="css/style.css?v=17">
+<link rel="stylesheet" href="css/style.css?v=18">
 </head>
 <body>
 <section class="auth-gate" id="authGate">
@@ -17,6 +17,10 @@
     <a class="back-link" href="../" target="_top" data-back-saberia>← Voltar ao SABERIA</a>
     <small class="auth-note">O acesso é feito exclusivamente pela conta autenticada no SABERIA.</small>
   </div>
+</section>
+<section id="restrictedShareShell" class="shared-page" hidden>
+<header class="shared-header report-controls"><img src="logo-saberia.png" alt="SABERIA Educacional"><span>Consulta restrita</span><a class="btn btn-light" href="../" target="_top" data-back-saberia>Voltar ao SABERIA</a><button class="btn btn-light" id="restrictedShareLogout">Sair</button></header>
+<main class="shared-content" id="restrictedShareRoot" aria-live="polite"></main>
 </section>
 <div class="app-shell" id="appShell" hidden>
 <aside class="sidebar" id="sidebar">
@@ -82,8 +86,9 @@
 <dialog id="editDialog"><form method="dialog" id="editForm"><div class="dialog-head"><div><div class="eyebrow">CADASTRO E EDIÇÃO</div><h2 id="dialogTitle">Novo registro</h2></div><button type="button" class="icon-btn" data-close-dialog aria-label="Fechar">✕</button></div><div id="dialogFields" class="dialog-fields"></div><div id="dialogError" class="form-error" role="alert" hidden></div><div class="dialog-actions"><button type="button" class="btn btn-light" data-close-dialog>Cancelar</button><button type="submit" class="btn btn-primary" id="dialogSave">Salvar registro</button></div></form></dialog>
 <script>
 if(window.top===window.self){
-  window.location.replace(new URL(new URLSearchParams(window.location.search).get("view")==="personal"?"../?modulo=meu-horario":"../?modulo=horarios",window.location.href).href);
+  const q=new URLSearchParams(window.location.search),token=q.get("share")||"";
+  window.location.replace(new URL(q.get("view")==="shared"&&/^[a-f0-9]{32}$/.test(token)?"../?modulo=horarios&compartilhado="+token:q.get("view")==="personal"?"../?modulo=meu-horario":"../?modulo=horarios",window.location.href).href);
 }
 </script>
-<script type="module" src="js/app.js?v=17"></script>
+<script type="module" src="js/app.js?v=18"></script>
 </body></html>

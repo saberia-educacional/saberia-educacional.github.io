@@ -19,6 +19,9 @@ import {managerMetrics,renderManagerDashboard,managerReportSheets} from "./manag
 import {buildManagerWorkbook,workbookLogo} from "./manager-xlsx.js?v=17";
 import {calendarBounds,inCalendarPeriod,validCalendarDate,normalizeCalendarInput,withCalendar,monthShift} from "./calendar.js?v=17";
 import {renderCalendar} from "./calendar-ui.js?v=17";
+import {SHARE_MODES,MAX_SHARE_CLASSES,validShareToken,validSharedRecord,shareUrl} from "./sharing.js?v=18";
+import {renderSharePanel,renderSharedViewer} from "./sharing-ui.js?v=18";
+import {qrSvg} from "./qr-local.js?v=18";
 // Usa a sessão única do documento principal; nenhuma nova instância do Auth.
 let portal=null;
 try{
@@ -39,6 +42,7 @@ let academicMembers=[],academicLinks=[],academicConnection="loading",academicSel
 let guardianLinks=[],guardianConnection="loading",guardianToken=0;
 let personalLinks=[],personalConnection="loading",personalSelected=null,personalToken=0,stopPersonal=null;
 const entryParams=new URLSearchParams(window.location.search);
+const entrySharedToken=entryParams.get("view")==="shared"&&validShareToken(entryParams.get("share"))?entryParams.get("share"):"";
 const entryView=["personal","requests","daily"].includes(entryParams.get("view"))?entryParams.get("view"):null;
 const entryInstitution=entryParams.get("institution"),entryPeriod=entryParams.get("period"),entryDate=entryParams.get("day"),entryRequest=entryParams.get("request"),entryStudent=entryParams.get("student");
 let institutionLogo="";
@@ -163,7 +167,73 @@ let busy = false;
 let loadSerial = 0;
 let officialPublication=null,publicationConnection="loading",publicationPeriod="",officialFilters={mode:"class",day:"",shift:""};
 let stopPublication=null,watchSerial=0,draftUpdatedAt=null,draftSavedAfterLoad=false;
+let shareOpen=false,shareMode="restricted",sharePolicy=null,shareDraft={classIds:[],showTeacherNames:true},shareConnection="loading",shareError="",shareLoadToken=0,shareQR=false,shareStamp="",shareSaving=false;
+function resetSharing(){++shareLoadToken;shareOpen=false;shareMode="restricted";sharePolicy=null;shareDraft={classIds:[],showTeacherNames:true};shareConnection="loading";shareError="";shareQR=false;shareStamp="";shareSaving=false;}
+function canManageSharing(){return canManage&&!!activePeriod&&activeInstitution?.managerUserId===currentUser?.uid&&managerScopeId===activeInstitution.id;}
+function liveForSharing(){return publicationConnection==="ready"&&officialPublication?.status==="publicado"&&!!officialPublication.data;}
+function sharingClasses(){return liveForSharing()?officialPublication.data.classes||[]:[];}
+function currentShareUrl(){return sharePolicy?.enabled&&sharePolicy.available&&liveForSharing()&&validShareToken(sharePolicy.token)?shareUrl(window.location.href,shareMode,sharePolicy.token):"";}
+function sharePanelHTML(){return canManageSharing()?renderSharePanel({open:shareOpen,mode:shareMode,connection:shareConnection,policy:sharePolicy,draft:shareDraft,ready:liveForSharing(),classes:sharingClasses(),url:currentShareUrl(),qr:shareQR,error:shareError,saving:shareSaving}):"";}
+async function loadShareSettings(mode=shareMode){
+ if(!canManageSharing()||!shareOpen||shareSaving)return;
+ const token=++shareLoadToken,session=sessionSerial,serial=loadSerial;
+ shareMode=mode;shareConnection="loading";shareError="";sharePolicy=null;shareQR=false;render();
+ const valid=()=>token===shareLoadToken&&session===sessionSerial&&serial===loadSerial&&shareOpen;
+ try{
+  const policy=await portal.shareSettings(activeInstitution.id,activePeriod.id,mode);
+  if(!valid())return;
+  sharePolicy=policy;const ids=sharingClasses().map(c=>c.id);
+  shareDraft={classIds:(policy?.classIds||[]).filter(id=>ids.includes(id)),showTeacherNames:policy?.showTeacherNames??(mode==="restricted")};
+  shareConnection="ready";
+ }catch(error){if(!valid())return;shareConnection="error";shareError=friendlyAuthError(error);}
+ if(valid()&&current==="official")render();
+}
+function sharePublicationUpdated(){
+ if(!shareOpen||!canManageSharing())return;
+ const stamp=[publicationConnection,officialPublication?.status,officialPublication?.revisionId].join(":");
+ if(stamp===shareStamp)return;
+ shareStamp=stamp;
+ if(publicationConnection==="ready")loadShareSettings();
+}
+async function shareAction(action){
+ if(!canManageSharing()||current!=="official"||shareSaving)return;
+ if(action==="open"){shareOpen=true;shareStamp=[publicationConnection,officialPublication?.status,officialPublication?.revisionId].join(":");return loadShareSettings();}
+ if(action==="close"){resetSharing();render();return;}
+ if(action==="reload")return loadShareSettings();
+ if(shareConnection!=="ready")return;
+ if(action==="all"&&liveForSharing()&&sharingClasses().length<=MAX_SHARE_CLASSES){shareDraft.classIds=sharingClasses().map(c=>c.id);render();return;}
+ const url=currentShareUrl();
+ if(action==="qr"&&url){shareQR=!shareQR;render();return;}
+ if(action==="downloadQR"&&url){download("saberia-horario-qr.svg",qrSvg(url),"image/svg+xml");return;}
+ if(action==="copy"&&url){
+  try{await navigator.clipboard.writeText(url);toast("Link copiado.");}
+  catch{const input=root.querySelector("#shareUrl");input?.focus();input?.select();try{if(document.execCommand("copy")){toast("Link copiado.");return;}}catch{}toast("Copie o link selecionado manualmente.");}return;
+ }
+ if(!["save","revoke"].includes(action))return;
+ if(action==="save"){
+  if(!liveForSharing()||!shareDraft.classIds.length)return;
+  if(shareMode==="public"&&!confirm("Ativar ou atualizar link público? Qualquer pessoa com o link poderá ver as turmas selecionadas"+(shareDraft.showTeacherNames?", incluindo os nomes dos professores":" sem nomes dos professores")+". O link pode ser encaminhado a terceiros."))return;
+ }else if(!sharePolicy?.enabled||!confirm("Desativar este link? Consultas futuras por ele serão bloqueadas. Uma nova ativação criará outro link."))return;
+ const session=sessionSerial,serial=loadSerial,mode=shareMode,token=++shareLoadToken;
+ shareSaving=true;shareConnection="loading";shareQR=false;render();
+ const valid=()=>session===sessionSerial&&serial===loadSerial&&token===shareLoadToken&&shareOpen;
+ try{
+  await portal.saveShareSettings(activeInstitution.id,activePeriod.id,mode,action==="revoke"?null:structuredClone(shareDraft));
+  if(valid()){shareSaving=false;toast(action==="revoke"?"Link desativado.":"Compartilhamento salvo.");await loadShareSettings(mode);}
+ }catch(error){if(valid()){shareSaving=false;shareConnection="error";shareError=friendlyAuthError(error);render();toast(shareError,"error");}}
+}
+function bindSharing(){
+ if(!shareOpen||shareConnection!=="ready")return;
+ root.querySelectorAll("[data-share-class]").forEach(box=>box.onchange=()=>{
+  const id=box.dataset.shareClass;
+  if(box.checked){if(shareDraft.classIds.length>=MAX_SHARE_CLASSES){box.checked=false;toast("Selecione até "+MAX_SHARE_CLASSES+" turmas.","error");return;}if(!shareDraft.classIds.includes(id))shareDraft.classIds.push(id);}
+  else shareDraft.classIds=shareDraft.classIds.filter(x=>x!==id);
+  const save=root.querySelector('[data-share="save"]');if(save)save.disabled=!shareDraft.classIds.length;
+ });
+ const names=root.querySelector("#shareNames");if(names)names.onchange=()=>{shareDraft.showTeacherNames=names.checked;};
+}
 function resetPublication(){
+ resetSharing();
  managerDetail="";managerPrinting=false;navOpenGroup="";resetCalendar();resetDaily();resetRequests();
  ++watchSerial;
  if(stopPublication){stopPublication();stopPublication=null;}
@@ -195,6 +265,7 @@ function watchOfficial(){
     if(!canManage&&calendarConnection==="error")watchCalendar();
    }
    else {clearDailyWatch();if(snap)dailyConnection="ready";}
+   sharePublicationUpdated();
    if(["official","history","personal","daily","requests","dashboard","calendar"].includes(current))render();
    if(!canManage)setSaveState(snap?"● Consulta oficial sincronizada":"● Aguardando conexão",!snap);
   },error=>{
@@ -246,6 +317,7 @@ function setSaveState(msg, error=false) {
   el.classList.toggle("save-error", error);
 }
 function showGate(title, message) {
+  document.querySelector("#restrictedShareShell").hidden=true;
   document.querySelector("#authGate").hidden = false;
   document.querySelector("#appShell").hidden = true;
   document.querySelector("#gateTitle").textContent = title;
@@ -253,6 +325,7 @@ function showGate(title, message) {
   document.querySelector("#gateLogout").hidden = !currentUser;
 }
 function showApplication() {
+  document.querySelector("#restrictedShareShell").hidden=true;
   document.querySelector("#authGate").hidden = true;
   document.querySelector("#appShell").hidden = false;
 }
@@ -282,6 +355,36 @@ async function logoutPortal(){
 document.querySelectorAll("[data-back-saberia]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();leaveModule()}));
 document.querySelector("#gateLogout").addEventListener("click",logoutPortal);
 document.querySelector("#logoutBtn").addEventListener("click",logoutPortal);
+
+let restrictedRecord=null,restrictedSelected="",restrictedStatus="loading",restrictedStop=null,restrictedTimer=null,restrictedGeneration=0,restrictedVersion=0;
+const restrictedRoot=document.querySelector("#restrictedShareRoot");
+function renderRestricted(){restrictedRoot.innerHTML=renderSharedViewer({record:restrictedRecord,mode:"restricted",selected:restrictedSelected,status:restrictedStatus});}
+function clearRestricted(status="loading"){++restrictedVersion;restrictedRecord=null;restrictedSelected="";restrictedStatus=status;renderRestricted();}
+function resetRestricted(){++restrictedGeneration;if(restrictedStop)restrictedStop();restrictedStop=null;if(restrictedTimer)clearInterval(restrictedTimer);restrictedTimer=null;clearRestricted();}
+function acceptRestricted(record){if(validSharedRecord(record,"restricted")){++restrictedVersion;restrictedRecord=record;restrictedStatus="ready";renderRestricted();}else clearRestricted(record?"error":"loading");}
+function startRestrictedViewer(){
+ resetRestricted();
+ document.querySelector("#authGate").hidden=true;document.querySelector("#appShell").hidden=true;document.querySelector("#restrictedShareShell").hidden=false;
+ const generation=restrictedGeneration,session=sessionSerial;
+ const valid=()=>generation===restrictedGeneration&&session===sessionSerial&&!!currentUser;
+ async function verify(){
+  if(!valid()||document.hidden)return;
+  const version=restrictedVersion;
+  try{const record=await portal.restrictedShare(entrySharedToken);if(valid()&&version===restrictedVersion){if(record)acceptRestricted(record);else clearRestricted("error");}}
+  catch{if(valid()&&version===restrictedVersion)clearRestricted("error");}
+ }
+ try{restrictedStop=portal.watchRestrictedShare(entrySharedToken,record=>{if(valid())acceptRestricted(record);},()=>{if(valid())clearRestricted("error");});}catch{clearRestricted("error");}
+ restrictedTimer=setInterval(verify,60000);verify();
+}
+restrictedRoot.addEventListener("change",e=>{if(e.target.id==="sharedClass"&&restrictedRecord){restrictedSelected=e.target.value;renderRestricted();}});
+restrictedRoot.addEventListener("click",e=>{const b=e.target.closest("[data-view-share]");if(!b)return;if(b.dataset.viewShare==="refresh"&&currentUser)startRestrictedViewer();if(b.dataset.viewShare==="print"&&restrictedStatus==="ready"&&restrictedRecord)window.print();});
+document.querySelector("#restrictedShareLogout").addEventListener("click",logoutPortal);
+const restrictedVisible=()=>entrySharedToken&&currentUser&&!document.querySelector("#restrictedShareShell").hidden;
+window.addEventListener?.("offline",()=>{if(restrictedVisible())resetRestricted();});
+window.addEventListener?.("online",()=>{if(restrictedVisible())startRestrictedViewer();});
+document.addEventListener?.("visibilitychange",()=>{if(!document.hidden&&restrictedVisible())startRestrictedViewer();});
+window.addEventListener?.("pagehide",()=>{if(restrictedVisible())resetRestricted();});
+window.addEventListener?.("pageshow",e=>{if(e.persisted&&restrictedVisible())startRestrictedViewer();});
 
 async function getUserInstitutions(user) {
   const result=[],seen=new Set();
@@ -321,7 +424,7 @@ async function getUserInstitutions(user) {
 }
 
 async function initializeUser(user) {
-  resetPlanning();resetReports();resetPublication();resetPeriodContext();planningMode="preserve";
+  resetRestricted();resetPlanning();resetReports();resetPublication();resetPeriodContext();planningMode="preserve";
   currentUser = user;
   if(dialog.open)dialog.close();
   root.innerHTML="";
@@ -354,6 +457,7 @@ async function initializeUser(user) {
       showGate("Nenhuma instituição vinculada", "Sua conta está aprovada, mas ainda não possui vínculo ativo com uma instituição. Solicite ao Administrador Institucional um convite ou peça ao Administrador Geral para verificar seu vínculo.");
       return;
     }
+    if(entrySharedToken){startRestrictedViewer();return;}
     showApplication();
     populateInstitutionSelector();
     const preferred=portal.preferredInstitution?.();
@@ -905,6 +1009,7 @@ function render() {
   if(current==="schedule"){const cl=state.classes.find(c=>c.id===state.selectedClassId)||state.classes[0];root.innerHTML=heading(activeInstitution.name+" — "+(activePeriod?.name||""),"RASCUNHO (não oficial)",cl?.name||"",institutionLogo,"schedule-print-heading")+root.innerHTML;}
   if(current==="official"&&activePeriod&&officialPublication?.status==="publicado"&&publicationConnection==="ready"){root.innerHTML='<div class="notice report-controls"><strong>Grade semanal oficial.</strong> Consulte as ocorrências, substituições e reposições por data. <button class="btn btn-light btn-small" data-daily="open">Alterações por data</button></div>'+root.innerHTML;}
   if(current==="personal"&&personalRole()==="professor"&&activePeriod)root.innerHTML='<div class="toolbar report-controls"><button class="btn btn-primary" data-request="open">Minhas solicitações</button></div>'+root.innerHTML;
+  if(current==="official"){root.innerHTML=sharePanelHTML()+root.innerHTML;bindSharing();}
   bindCommon();
   if(current==="calendar")bindCalendar();
   if(current==="requests")bindRequests();
@@ -939,6 +1044,8 @@ function bindCommon(){
 root.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if(!b||busy||!activeInstitution)return;
+  if(b.dataset.shareMode&&canManageSharing()&&shareOpen&&!shareSaving&&SHARE_MODES.includes(b.dataset.shareMode)){loadShareSettings(b.dataset.shareMode);return;}
+  if(b.dataset.share){shareAction(b.dataset.share);return;}
   if(b.dataset.calendar){calendarAction(b.dataset.calendar,b.dataset.id);return;}
   if(b.dataset.manager||b.dataset.managerDetail){managerAction(b.dataset.managerDetail||b.dataset.manager);return;}
   if(b.dataset.view){goView(b.dataset.view);return;}
@@ -1395,7 +1502,7 @@ if(!portal){
 }else try{portal.subscribe(user=>{
   if(user) initializeUser(user);
   else {
-    ++sessionSerial;++loadSerial;busy=false;resetPlanning();resetReports();resetPublication();resetPeriodContext();
+    ++sessionSerial;++loadSerial;busy=false;resetRestricted();resetPlanning();resetReports();resetPublication();resetPeriodContext();
     if(dialog.open)dialog.close();editing=null;state=defaults();root.innerHTML="";
     currentUser=null;userProfile=null;managerScopeId=null;institutions=[];activeInstitution=null;canEdit=false;
     document.body.classList.remove("read-only");
