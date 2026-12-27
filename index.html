@@ -283,8 +283,9 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
-import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction, orderBy, limit } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
+import {AUDIT_KINDS,AUDIT_LIMIT,sameDraftVersion} from "./horarios/js/audit.js?v=20";
 import {prepareDailyEvent,activeEvents} from "./horarios/js/daily.js?v=17";
 import {validCalendarDate,normalizeCalendarInput,calendarMap,withCalendar,calendarChangeConflict} from "./horarios/js/calendar.js?v=17";
 import {prepareRequest,approvedRequestEvent,requestNotice,dailyNotices,mergeNotices} from "./horarios/js/requests.js?v=17";
@@ -471,6 +472,7 @@ let horariosPersonalUnsubscribe=null;
 let horariosDailyUnsubscribe=null;
 let horariosRequestUnsubscribe=null;
 let horariosCalendarUnsubscribe=null;
+let horariosAuthorizationUnsubscribe=null;
 
 function clearHorariosIntent(keepShared=false){
  pendingHorarios=false;pendingHorariosView='';pendingHorariosShare='';
@@ -479,6 +481,7 @@ function clearHorariosIntent(keepShared=false){
  if(['horarios','meu-horario'].includes(url.searchParams.get('modulo'))){url.searchParams.delete('modulo');url.searchParams.delete('compartilhado');history.replaceState(null,'',url);}
 }
 function closeHorarios(){
+ if(horariosAuthorizationUnsubscribe){horariosAuthorizationUnsubscribe();horariosAuthorizationUnsubscribe=null;}
  if(horariosSharedUnsubscribe){horariosSharedUnsubscribe();horariosSharedUnsubscribe=null;}
  if(horariosCalendarUnsubscribe){horariosCalendarUnsubscribe();horariosCalendarUnsubscribe=null;}
  if(horariosRequestUnsubscribe){horariosRequestUnsubscribe();horariosRequestUnsubscribe=null;}
@@ -498,7 +501,7 @@ function openHorarios(view=pendingHorariosView,context=null){
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- const params=new URLSearchParams({integrado:'19.3'});if(requested)params.set('view',requested);if(shared)params.set('share',shared);
+ const params=new URLSearchParams({integrado:'20'});if(requested)params.set('view',requested);if(shared)params.set('share',shared);
  if(context){for(const k of ['institution','period','day','request','student'])if(context[k])params.set(k,String(context[k]));}
  frame.src='./horarios/?'+params.toString();host.appendChild(frame);document.body.appendChild(host);
  return true;
@@ -600,8 +603,8 @@ window.getSaberiaHorariosSession=function(requester){
    const error=new Error('Sessão SABERIA encerrada. Volte à página principal.');error.code='session-ended';throw error;
   }
  };
- const get=async (name,id)=>{assertSession();return getDoc(doc(db,name,id));};
- const find=async (name,...conditions)=>{assertSession();return getDocs(query(collection(db,name),...conditions));};
+ const get=async (name,id)=>{assertSession();const snap=await getDocFromServer(doc(db,name,id));assertSession();return snap;};
+ const find=async (name,...conditions)=>{assertSession();const snaps=await getDocsFromServer(query(collection(db,name),...conditions));assertSession();return snaps;};
  return Object.freeze({
   subscribe(callback){
    assertSession();
@@ -609,6 +612,30 @@ window.getSaberiaHorariosSession=function(requester){
    horariosUnsubscribe=onAuthStateChanged(auth,user=>callback(user&&user.uid===uid?{uid:user.uid,email:user.email,displayName:user.displayName}:null));
   },
   profile(){return get('users',uid);},
+  // Revogação de conta, escopo ou vínculo confirmado pelo servidor.
+  watchAuthorization(id,context,onLost){
+   assertSession();if(horariosAuthorizationUnsubscribe)horariosAuthorizationUnsubscribe();
+   let closed=false;const stops=[];
+   const stop=()=>{if(closed)return;closed=true;for(const fn of stops)fn();if(horariosAuthorizationUnsubscribe===stop)horariosAuthorizationUnsubscribe=null;};
+   const lost=()=>{if(!closed){stop();onLost();}};
+   const watch=(ref,valid)=>{
+    const unsubscribe=onSnapshot(ref,{includeMetadataChanges:true},snap=>{
+     if(closed||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+     try{assertSession();if(!snap.exists()||!valid(snap.data()))lost();}catch(error){lost();}
+    },error=>{if(error?.code==='permission-denied'||error?.code==='unauthenticated')lost();});
+    if(closed)unsubscribe();else stops.push(unsubscribe);
+   };
+   watch(doc(db,'users',uid),u=>u.status==='aprovado'&&u.role===context.role);
+   if(context.role==='admin_geral')watch(doc(db,'institutions',id),i=>i.status==='aprovado');
+   else if(context.manager){
+    watch(scopeRef(uid),s=>s.institutionId===id&&s.managerUserId===uid);
+    watch(doc(db,'institutions',id),i=>i.status==='aprovado'&&i.managerUserId===uid);
+   }else{
+    watch(doc(db,'institution_memberships',context.membershipId),m=>m.institutionId===id&&m.userId===uid&&m.status==='ativo'&&m.memberRole===context.memberRole);
+    watch(doc(db,'institutions',id),i=>i.status==='aprovado');
+   }
+   if(!closed)horariosAuthorizationUnsubscribe=stop;return stop;
+  },
   async restrictedShareProfile(){assertSession();const snap=await getDocFromServer(doc(db,'users',uid));assertSession();return snap;},
   institution(id){return get('institutions',id);},
   branding(id){assertSession();return getDocFromServer(brandingRef(id));},
@@ -1028,10 +1055,27 @@ window.getSaberiaHorariosSession=function(requester){
    return setDoc(doc(db,'institution_schedule_access',institutionId+'_'+uid),
     {institutionId,userId:uid,membershipId,memberRole,status:'ativo',updatedAt:serverTimestamp()},{merge:true});
   },
-  async saveSchedule(institutionId,payload,key){
+  async draftActivity(id,key){
+   assertSession();if(!key)throw new Error('Selecione um período letivo.');
+   const snap=await getDocsFromServer(query(collection(db,'institution_schedule_periods',id,'periods',key,'draft_activity'),orderBy('createdAt','desc'),limit(AUDIT_LIMIT)));
+   assertSession();return snap;
+  },
+  async saveSchedule(institutionId,payload,key,expectedVersion,kind){
    assertSession();
    if(!key)throw new Error('Selecione um período letivo antes de alterar a grade.');
-   return setDoc(draftsRef(institutionId,key),v12Draft(payload,uid));
+   if(!Object.hasOwn(AUDIT_KINDS,kind))throw new Error('Tipo de alteração inválido.');
+   const activityId='a_'+crypto.randomUUID(),ref=draftsRef(institutionId,key),meta=periodRef(institutionId,key);
+   const activity=doc(db,'institution_schedule_periods',institutionId,'periods',key,'draft_activity',activityId);
+   return runTransaction(db,async tx=>{
+    assertSession();const previous=await tx.get(ref),period=await tx.get(meta);assertSession();
+    if(!period.exists()||period.data().status!=='aberto')throw new Error('O período está encerrado ou indisponível.');
+    if(!previous.exists()||!sameDraftVersion(previous.data(),expectedVersion)){
+     const error=new Error('Outra sessão alterou o rascunho. Recarregue o período antes de editar novamente.');error.code='draft-changed';throw error;
+    }
+    tx.set(ref,{...v12Draft(payload,uid),activityId});
+    tx.set(activity,{actorUid:uid,createdAt:serverTimestamp(),kind});
+    return {activityId};
+   });
   },
   back(){assertSession();clearHorariosIntent();closeHorarios();showAppHome();refreshNotificationsSoon();},
   async logout(){assertSession();clearHorariosIntent();closeHorarios();await window.firebaseLogout();}
