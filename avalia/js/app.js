@@ -1,3 +1,4 @@
+import {createCorrectionUI} from './correction-ui.js?v=5.0';
 import {createProofUI} from './proofs-ui.js?v=4.1';
 import {createQuestionUI} from './questions-ui.js?v=3.1';
 import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf} from './model.js?v=2.0';
@@ -8,6 +9,8 @@ const editor=$('editor'),details=$('details'),form=$('evaluationForm');
 const state={choices:[],data:null,uid:'',view:'dashboard',filters:cleanFilters(),agenda:cleanAgenda(),advanced:false,busy:false,epoch:0};
 const bank=createQuestionUI({root:$('content'),bridge,getContext:()=>state.data?.context,getUid:()=>state.uid,getDisciplines:()=>state.data?.records.flatMap(r=>r.targets.map(t=>t.subjectName))||[],isActive:()=>state.view==='questions'&&!state.busy,toast});
 const proofs=createProofUI({root:$('content'),bridge,getContext:()=>state.data?.context,getUid:()=>state.uid,getEvaluations:()=>state.data?.records||[],getBranding:()=>({name:state.data?.context.name||'',logo:$('printInstitutionLogo').hidden?'':$('printInstitutionLogo').src,saberia:new URL('logo-saberia.png',window.location.href).href}),isActive:()=>state.view==='proofs'&&!state.busy,toast});
+const corrections=createCorrectionUI({root:$('content'),bridge,getContext:()=>state.data?.context,getUid:()=>state.uid,getBranding:()=>({name:state.data?.context.name||'',logo:$('printInstitutionLogo').hidden?'':$('printInstitutionLogo').src,saberia:new URL('logo-saberia.png',window.location.href).href}),isActive:()=>state.view==='corrections'&&!state.busy,toast});
+
 let catalog=null,selected=new Set(),editing=null,catalogEpoch=0,saving=false,toastTimer;
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,5000);}
 function errorText(e){
@@ -26,7 +29,7 @@ function setInstitutionLogo(logo=''){
  }
 }
 function gate(msg,retry=true){
- bank.reset();proofs.reset();
+ bank.reset();proofs.reset();corrections.reset();
  ++state.epoch;++catalogEpoch;state.data=null;state.busy=false;state.filters=cleanFilters();state.agenda=cleanAgenda();state.advanced=false;catalog=null;selected.clear();editing=null;saving=false;
  if(editor.open)editor.close();if(details.open)details.close();form.reset();$('targets').replaceChildren();$('detailsBody').replaceChildren();$('content').replaceChildren();
  setInstitutionLogo();$('institutionName').textContent='';$('sidebarInstitution').textContent='';$('institutionPicker').replaceChildren();
@@ -49,7 +52,7 @@ function setBusy(v){
  state.busy=v;$('institutionPicker').disabled=v;$('reload').disabled=v;
 }
 async function load(id){
- bank.reset();proofs.reset();
+ bank.reset();proofs.reset();corrections.reset();
  const ticket=++state.epoch;++catalogEpoch;
  if(editor.open)editor.close();if(details.open)details.close();
  state.data=null;setBusy(true);$('shell').hidden=false;$('gate').hidden=true;
@@ -74,9 +77,9 @@ async function load(id){
 function dateLabel(d){return dateBR(d);}
 function statusLabel(r){return r.archived?'Arquivada':(STATUSES[r.status]||r.status);}
 function setView(v){
- if(!['dashboard','evaluations','agenda','questions','proofs'].includes(v))return;state.view=v;
+ if(!['dashboard','evaluations','agenda','questions','proofs','corrections'].includes(v))return;if(state.view==='corrections'&&v!=='corrections')corrections.leave();state.view=v;
  document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===v);if(b.dataset.view===v)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
- $('pageTitle').textContent={dashboard:'Visão geral',evaluations:'Avaliações',agenda:'Agenda de avaliações',questions:'Banco de questões',proofs:'Elaboração de provas'}[v];
+ $('pageTitle').textContent={dashboard:'Visão geral',evaluations:'Avaliações',agenda:'Agenda de avaliações',questions:'Banco de questões',proofs:'Elaboração de provas',corrections:'Correção de provas'}[v];
  $('sidebar').classList.remove('open');$('mobileMenu').setAttribute('aria-expanded','false');if(state.data&&!state.busy)render();
 }
 function canCreate(){return state.data?.periods.some(p=>p.status==='aberto');}
@@ -148,7 +151,7 @@ function renderAgenda(){
 }
 function render(){
  if(!state.data)return;
- if(state.view==='dashboard')dashboard();else if(state.view==='agenda')renderAgenda();else if(state.view==='questions')bank.show();else if(state.view==='proofs')proofs.show();else filtersPanel();
+ if(state.view==='dashboard')dashboard();else if(state.view==='agenda')renderAgenda();else if(state.view==='questions')bank.show();else if(state.view==='proofs')proofs.show();else if(state.view==='corrections')corrections.show();else filtersPanel();
 }
 function downloadCSV(records,label){
  if(!records.length){toast('Nenhuma avaliação para exportar.');return;}
