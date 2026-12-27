@@ -1,4 +1,4 @@
-import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=1.4';
+import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=1.5';
 export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
  const {doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot}=sdk;
  let frame=null,uid=null,stopWatch=null;
@@ -15,7 +15,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
-  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=1.4';host.append(frame);document.body.append(host);return true;
+  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=1.5';host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
@@ -79,15 +79,32 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    try{return await operation();}
    catch(error){
     if(error?.code!=='permission-denied'&&error?.code!=='unauthenticated')throw error;
-    console.warn('Avalia+ V1.4: operação recusada',{phase,code:error.code,...meta});
+    console.warn('Avalia+ V1.5: operação recusada',{phase,code:error.code,...meta});
     const e=new Error('O servidor recusou a operação.');
-    e.code=error.code;e.avaliaPhase=phase;e.avaliaTargets=meta.targets;
+    e.code=error.code;e.avaliaPhase=phase;e.avaliaTargets=meta.targets;e.avaliaStep=meta.step;
     throw e;
    }
   }
   // Um único documento é atualizado. A regra avSameIdentity compara a
   // versão enviada com resource.data.version + 1 atomicamente; uma versão
   // desatualizada é negada mesmo sem uma leitura dentro de transação.
+  // Para 2 a 15 combinações, cada escrita comprova exatamente uma linha
+  // da revisão oficial, conservando o prefixo já aprovado pelo servidor.
+  // A avaliação em si permanece intacta até a última gravação.
+  async function proveTargets(i,evaluationId,normalized,phase,signal){
+   const targets=normalized.targets;
+   if(targets.length<=1)return;
+   const teacherId=decodeTargets(targets)[0].teacherId;
+   const proof=doc(db,'avalia_institutions',i,'teacher_proofs',capturedUid,'checks',evaluationId);
+   const {periodId,periodLabel,revisionId}=normalized;
+   for(let j=0;j<targets.length;j++){
+    assert();
+    const step=j+1;signal(phase,{step,total:targets.length});
+    await savePhase(phase,()=>setDoc(proof,{periodId,periodLabel,revisionId,teacherId,
+     targets:targets.slice(0,step),candidate:targets[j]}),{scope:'docente',targets:targets.length,step});
+   }
+   assert();
+  }
   function teacherRecord(i,r){
    if(!r||r.institutionId!==i||r.scope!=='docente'||r.createdBy!==capturedUid
       ||typeof r.id!=='string'||!r.id||r.id.includes('/')
@@ -144,7 +161,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    },
    catalog:(i,p)=>loadCatalog(i,p),
    async save(i,input,existing,onPhase=()=>{}){
-    const signal=p=>{try{onPhase(p);}catch(e){console.warn('Avalia+ sinal de progresso indisponível');}};
+    const signal=(p,details)=>{try{onPhase(p,details);}catch(e){console.warn('Avalia+ sinal de progresso indisponível');}};
     signal('AV-01');
     const c=await savePhase('AV-01',()=>context(i));
     signal('AV-02');
@@ -155,7 +172,9 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
     // Criação: uma gravação atômica. Edição docente: versão conferida pelas
     // regras do servidor. Edição administrativa: mantém a transação anterior.
     if(!existing){
-     assert();const ref=doc(evals(i)),stamp=serverTimestamp();
+     assert();const ref=doc(evals(i));
+     if(c.mode==='teacher')await proveTargets(i,ref.id,normalized,'AV-03P',signal);
+     assert();const stamp=serverTimestamp();
      const payload={...normalized,institutionId:i,createdBy:capturedUid,createdAt:stamp,
       updatedBy:capturedUid,updatedAt:stamp,version:1,archived:false};
      signal('AV-03');
@@ -172,7 +191,10 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
      const academicChanged=!existing.packedTargets
       || ['periodId','periodLabel','revisionId'].some(key=>normalized[key]!==existing[key])
       || JSON.stringify(normalized.targets)!==JSON.stringify(encodeTargets(existing.targets));
-     if(academicChanged)for(const key of ['periodId','periodLabel','revisionId','targets'])fields[key]=normalized[key];
+     if(academicChanged){
+      await proveTargets(i,existing.id,normalized,'AV-04P',signal);
+      for(const key of ['periodId','periodLabel','revisionId','targets'])fields[key]=normalized[key];
+     }
      const phase=academicChanged?'AV-04A':'AV-04M';
      signal(phase);
      await teacherUpdate(i,existing,fields,phase,{scope:'docente',targets:normalized.targets.length});

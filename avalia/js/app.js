@@ -1,4 +1,4 @@
-import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf,filterRecords} from './model.js?v=1.4';
+import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf,filterRecords} from './model.js?v=1.5';
 const $=id=>document.getElementById(id);
 const bridge=window.parent!==window?window.parent.getSaberiaAvaliaSession?.(window):null;
 const editor=$('editor'),details=$('details'),form=$('evaluationForm');
@@ -7,9 +7,9 @@ let catalog=null,selected=new Set(),editing=null,catalogEpoch=0,saving=false,toa
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,5000);}
 function errorText(e){
  if(e?.code==='permission-denied'||e?.code==='unauthenticated'){
-  const phases={'AV-01':'O servidor recusou a conferência da sessão e do vínculo.','AV-02':'O servidor recusou a conferência do período ou dos cadastros.','AV-03':'O Firestore recusou a criação da avaliação.','AV-04':'O Firestore recusou a atualização da avaliação.','AV-04D':'O Firestore recusou a edição docente.','AV-04M':'O Firestore recusou a alteração dos dados da avaliação docente.','AV-04A':'O Firestore recusou a alteração dos vínculos acadêmicos da avaliação docente.','AV-05D':'O Firestore recusou o arquivamento ou restauração da avaliação docente.'};
+  const phases={'AV-01':'O servidor recusou a conferência da sessão e do vínculo.','AV-02':'O servidor recusou a conferência do período ou dos cadastros.','AV-03':'O Firestore recusou a criação da avaliação.','AV-03P':'O Firestore recusou a validação de um vínculo antes do cadastro.','AV-04P':'O Firestore recusou a validação de um vínculo antes da edição.','AV-04':'O Firestore recusou a atualização da avaliação.','AV-04D':'O Firestore recusou a edição docente.','AV-04M':'O Firestore recusou a alteração dos dados da avaliação docente.','AV-04A':'O Firestore recusou a alteração dos vínculos acadêmicos da avaliação docente.','AV-05D':'O Firestore recusou o arquivamento ou restauração da avaliação docente.'};
   const phase=e.avaliaPhase;
-  if(phases[phase])return phases[phase]+' Código '+phase+(Number.isInteger(e.avaliaTargets)?' | '+e.avaliaTargets+' combinação(ões) selecionada(s)':'')+'. Informe este código ao suporte.';
+  if(phases[phase])return phases[phase]+' Código '+phase+(Number.isInteger(e.avaliaTargets)?' | '+e.avaliaTargets+' combinação(ões) selecionada(s)':'')+(Number.isInteger(e.avaliaStep)?' | validação '+e.avaliaStep+'/'+e.avaliaTargets:'')+'. Informe este código ao suporte.';
   return 'Acesso não autorizado ou permissões alteradas. Verifique seu vínculo e as regras do Firestore.';
  }
  return e?.code==='unavailable'?'Sem conexão com o servidor. Atualize e tente novamente.':e?.message||'Não foi possível completar a operação.';
@@ -160,14 +160,15 @@ form.onsubmit=async e=>{
  const input=Object.fromEntries(new FormData(form));input.targetKeys=[...selected];
  for(const x of form.querySelectorAll('input,select,textarea,button'))x.disabled=true;
  let phase='AV-01',timer=null;
- const labels={'AV-01':'Conferindo acesso institucional','AV-02':'Conferindo os vínculos acadêmicos','AV-03':'Enviando a nova avaliação ao Firestore','AV-04':'Enviando a edição ao Firestore','AV-04D':'Enviando a edição docente ao Firestore','AV-04M':'Enviando somente os dados alterados','AV-04A':'Enviando a edição dos vínculos acadêmicos','OK':'Gravação confirmada pelo servidor'};
- const signal=p=>{
+ const labels={'AV-01':'Conferindo acesso institucional','AV-02':'Conferindo os vínculos acadêmicos','AV-03':'Enviando a nova avaliação ao Firestore','AV-03P':'Validando vínculos do cadastro','AV-04P':'Validando vínculos da edição','AV-04':'Enviando a edição ao Firestore','AV-04D':'Enviando a edição docente ao Firestore','AV-04M':'Enviando somente os dados alterados','AV-04A':'Enviando a edição dos vínculos acadêmicos','OK':'Gravação confirmada pelo servidor'};
+ const signal=(p,details)=>{
   if(ticket!==state.epoch||!editor.open)return;phase=p;
   clearTimeout(timer);feedback.hidden=false;feedback.style.color='';
-  feedback.textContent=(labels[p]||'Aguardando confirmação')+' · '+count+' combinação(ões)'+(p==='OK'?'.':'…');
+  const progress=details?.step?' · '+details.step+' de '+details.total+' vínculos':' · '+count+' combinação(ões)';
+  feedback.textContent=(labels[p]||'Aguardando confirmação')+progress+(p==='OK'?'.':'…');
   if(p!=='OK')timer=setTimeout(()=>{
    if(ticket!==state.epoch||!editor.open||!saving||phase!==p)return;
-   feedback.textContent=(labels[p]||'Gravando')+' ('+p+') · '+count+' combinação(ões). Ainda aguardando resposta do servidor. Não envie novamente. Se precisar atualizar a página, confira a listagem antes de repetir.';
+   feedback.textContent=(labels[p]||'Gravando')+' ('+p+')'+progress+'. Ainda aguardando resposta do servidor. Não envie novamente. Se precisar atualizar a página, confira a listagem antes de repetir.';
   },12000);
  };
  signal('AV-01');
