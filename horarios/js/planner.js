@@ -184,12 +184,48 @@ export function hardIssues(s,lessons=s.lessons,rows=effectiveCurriculum(s),{requ
  if(requireCurriculum)for(const [key,r] of byDemand){if((counts.get(key)||0)>Number(r.workload))push(null,"Carga acima do previsto: "+(classes.get(r.classId)?.name||"Turma")+" — "+(s.subjects.find(x=>x.id===r.subjectId)?.name||"Disciplina")+".");}
  return errors;
 }
-// Períodos formam um bloco somente se forem consecutivos no calendário,
-// sem intervalo, sem lacuna de horário e no mesmo turno.
+// V19.3: o intervalo é uma pausa entre aulas consecutivas do mesmo turno.
+// Não se pode saltar uma aula letiva (ainda que ela esteja vazia).
 export function adjacentSlots(s,a,b){
  const first=s.slots[a],second=s.slots[b];
- return b===a+1&&!!first&&!!second&&!first.break&&!second.break
-   &&first.end===second.start&&slotShift(first)===slotShift(second);
+ return Number.isInteger(a)&&Number.isInteger(b)&&b>a&&!!first&&!!second&&!first.break&&!second.break
+   &&first.end<=second.start&&slotShift(first)===slotShift(second)
+   &&s.slots.slice(a+1,b).every(slot=>slot.break);
+}
+// Chaves de posições letivas consecutivas, sem atravessar dias ou turnos.
+// A pausa pode ser uma linha explícita de intervalo ou uma lacuna no relógio.
+function blockCalendar(s){
+ const N=s.slots.length,previous=Array(N).fill(-1),following=Array(N).fill(-1),pauses=Array.from({length:N},()=>[]),pairs=[];
+ let last=-1;
+ for(let i=0;i<N;i++){
+  if(s.slots[i].break)continue;
+  if(last>=0&&adjacentSlots(s,last,i)){
+   previous[i]=last;following[last]=i;
+   if(i>last+1||s.slots[last].end<s.slots[i].start){
+    pauses[last].push(i);pauses[i].push(last);pairs.push([last,i]);
+   }
+  }
+  last=i;
+ }
+ const remap=(k,list)=>{if(!Number.isInteger(k)||k<0||!N)return -1;const i=list[k%N];return i>=0?k-k%N+i:-1;};
+ return {prevKey:k=>remap(k,previous),nextKey:k=>remap(k,following),pauseNeighbors:k=>k>=0&&N?pauses[k%N].map(i=>k-k%N+i):[],pairs};
+}
+// Quando as duas aulas que ladeiam o intervalo estão preenchidas, elas
+// precisam ser do mesmo vínculo curricular (turma, disciplina e professor).
+// A regra também vale quando a flexibilidade de blocos é autorizada.
+export function intervalIssues(s,lessons){
+ const {pairs}=blockCalendar(s);if(!pairs.length)return [];
+ const byCell=new Map(lessons.map(l=>[JSON.stringify([l.classId,l.day,l.slot]),l]));
+ const afterBySlot=new Map(pairs),issues=[];
+ for(const l of lessons){
+  const afterSlot=afterBySlot.get(l.slot);if(afterSlot===undefined)continue;
+  const other=byCell.get(JSON.stringify([l.classId,l.day,afterSlot]));
+  if(other&&(l.teacherId!==other.teacherId||l.subjectId!==other.subjectId)){
+   issues.push({key:JSON.stringify([l.classId,l.day,l.slot,afterSlot]),classId:l.classId,day:l.day,beforeSlot:l.slot,afterSlot,
+    beforeSubjectId:l.subjectId,beforeTeacherId:l.teacherId,afterSubjectId:other.subjectId,afterTeacherId:other.teacherId});
+  }
+ }
+ return issues;
 }
 // V19.2 — composição definida para cargas de 1 a 8 aulas.
 // Acima de 8, mantém a regra anterior (duplas e uma tripla para
@@ -287,12 +323,12 @@ export function qualityStats(s,lessons){
  return {teacherGaps:countGaps(teachers),classGaps:countGaps(classes),teacherDays:teacherDays.size,
   classDaySpread:[...classDays.values()].reduce((n,v)=>n+v*v,0)};
 }
-function planStats(s,lessons,score=0){return {lessons,score,...blockStats(s,lessons),...qualityStats(s,lessons)};}
+function planStats(s,lessons,score=0){return {lessons,score,...blockStats(s,lessons),...qualityStats(s,lessons),intervalIssues:intervalIssues(s,lessons)};}
 // Comparação lexicográfica: NUNCA sacrifica cobertura ou blocos
 // preferenciais em troca de conveniência. Menos janelas e concentração
 // diária são critérios secundários; menos dias docentes/deslocamentos
 // desempata sem impor nenhuma nova restrição rígida.
-const qualityRank=p=>[-p.lessons.length,-p.preferredMatched,p.singleLessons,p.longLessons,
+const qualityRank=p=>[-p.lessons.length,p.intervalIssues.length,-p.preferredMatched,p.singleLessons,p.longLessons,
  p.teacherGaps+p.classGaps,p.classGaps,p.teacherGaps,p.classDaySpread,p.spaceChanges,p.teacherDays];
 function comparePlans(a,b){
  const x=qualityRank(a),y=qualityRank(b);
@@ -330,6 +366,7 @@ function contiguousGroups(s,lessons,fixedIds){
 async function refinePlan(s,start,demands,fixedIds,deadline,cancelled,onProgress,strictBlocks){
  const now=()=>performance.now(),N=s.slots.length,random=rngSeed(93991+start.lessons.length*17);
  const byDemand=new Map(demands.map(d=>[d.key,{...d,cellMap:new Map(d.cells.map(p=>[p.k,p]))}]));
+ const {nextKey,pauseNeighbors}=blockCalendar(s);
  const limits=new Map(s.teachers.map(t=>[t.id,teacherLimit(t)]));
  const key=l=>l.day*N+l.slot,dk=l=>lessonKey(l.classId,l.subjectId,l.teacherId);
  const occKey=(id,k)=>JSON.stringify([id,k]);
@@ -365,11 +402,14 @@ async function refinePlan(s,start,demands,fixedIds,deadline,cancelled,onProgress
   // Para uma grade antiga já fragmentada, permite somente reparos
   // que não aumentem a fragmentação de nenhum vínculo curricular.
   if(strictBlocks&&[...candidate.mismatches].some(([k,n])=>n>(best.mismatches.get(k)||0)))return false;
+  const oldIntervalIssues=new Set(best.intervalIssues.map(x=>x.key));
+  if(candidate.intervalIssues.some(x=>!oldIntervalIssues.has(x.key)))return false;
   if(comparePlans(candidate,best)>=0)return false;
   best=candidate;rebuild();return true;
  }
  function blockers(d,p){
   const first=[indexes.teacher.get(occKey(d.teacherId,p.k)),indexes.clazz.get(occKey(d.classId,p.k))].filter(Boolean);
+  for(const k of pauseNeighbors(p.k)){const l=indexes.clazz.get(occKey(d.classId,k));if(l&&dk(l)!==d.key)first.push(l);}
   const choices=[];
   for(const room of p.roomChoices){const list=[...first];if(room){const other=indexes.room.get(occKey(room,p.k));if(other)list.push(other);}
    const unique=[...new Map(list.map(l=>[l.id,l])).values()];
@@ -387,11 +427,10 @@ async function refinePlan(s,start,demands,fixedIds,deadline,cancelled,onProgress
   for(const size of sizes){
    for(const p of d.cells){
     if(!alive()||now()>=repairDeadline)return 0;
-    const group=[];let prev=null;
+    const group=[];let k=p.k;
     for(let n=0;n<size;n++){
-     const q=cellMap.get(p.k+n);
-     if(!q||prev&&(q.day!==prev.day||!adjacentSlots(s,prev.slot,q.slot)))break;
-     group.push(q);prev=q;
+     const q=cellMap.get(k);if(!q)break;
+     group.push(q);k=nextKey(k);
     }
     if(group.length!==size)continue;
     // Cada célula pode estar livre ou disputar um único ocupante.
@@ -464,10 +503,10 @@ async function refinePlan(s,start,demands,fixedIds,deadline,cancelled,onProgress
  // a composição preferencial. Uma troca simultânea libera os dois blocos.
  function relocate(group,startKey){
   const d=byDemand.get(dk(group[0]));if(!d)return null;
-  const moves=[];let prev=null;
+  const moves=[];let k=startKey;
   for(let i=0;i<group.length;i++){
-   const p=d.cellMap.get(startKey+i);if(!p||prev&&(p.day!==prev.day||!adjacentSlots(s,prev.slot,p.slot)))return null;
-   moves.push({lesson:group[i],k:p.k});prev=p;
+   const p=d.cellMap.get(k);if(!p)return null;
+   moves.push({lesson:group[i],k:p.k});k=nextKey(k);
   }
   return moves;
  }
@@ -522,10 +561,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,stric
  const total=demands.reduce((a,r)=>a+r.workload,0),fixedCounts=new Map();
  for(const l of fixed){const k=lessonKey(l.classId,l.subjectId,l.teacherId);fixedCounts.set(k,(fixedCounts.get(k)||0)+1);}
  const slotCount=s.slots.length;
- const preceding=s.slots.map((_,i)=>adjacentSlots(s,i-1,i)?i-1:-1);
- const following=s.slots.map((_,i)=>adjacentSlots(s,i,i+1)?i+1:-1);
- const prevKey=k=>preceding[k%slotCount]<0?-1:k-1;
- const nextKey=k=>following[k%slotCount]<0?-1:k+1;
+ const {prevKey,nextKey,pauseNeighbors}=blockCalendar(s);
  const now=()=>performance.now(),start=now(),deadline=start+Math.max(0,maxMs),greedyDeadline=start+Math.max(0,maxMs)*.73;
  let best=planStats(s,optimizeExisting?original:fixed,Infinity),usedAttempts=0;
  const ranks=shiftRanks(s);
@@ -547,7 +583,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,stric
   };
   fixed.forEach(use);
   const freeRooms=p=>p.roomChoices.filter(id=>id===null||!spaceBusy.get(id)?.has(p.k));
-  const open=(d,p)=>!tBusy.get(d.teacherId)?.has(p.k)&&!cBusy.get(d.classId)?.has(p.k)&&freeRooms(p).length>0;
+  const open=(d,p)=>!tBusy.get(d.teacherId)?.has(p.k)&&!cBusy.get(d.classId)?.has(p.k)&&freeRooms(p).length>0&&pauseNeighbors(p.k).every(k=>!cBusy.get(d.classId)?.has(k)||dBusy.get(d.key)?.has(k));
   function roomsForGroup(group,d){
    if(!d.requiresRoom)return {ids:group.map(()=>null),changes:0};
    const lists=group.map(freeRooms),common=lists[0].filter(id=>lists.every(list=>list.includes(id))),preferred=dRoom.get(d.key);
@@ -654,7 +690,10 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,stric
     const blockBonus=blockMode?candidate.matchGain*(attempt%4===2?8:22)/size+
        candidate.groupGain*4/size-candidate.longGain*7:0;
     const gaps=gapDelta(teacherSpan,d.teacherId,p,size)+gapDelta(classSpan,d.classId,p,size);
-    const val=sameDay*8+classOnDay*.6+p.slot*.08-size*.5-blockBonus+candidate.rooms.changes*5+gaps*(attempt%3===0?7:attempt%3===1?14:3)+
+    // Prioriza fechar os dois lados da pausa no mesmo vínculo.
+    const groupKeys=new Set(candidate.cells.map(q=>q.k));
+    const unfinishedPause=candidate.cells.reduce((sum,q)=>sum+pauseNeighbors(q.k).filter(k=>!groupKeys.has(k)&&!cBusy.get(d.classId)?.has(k)).length,0);
+    const val=unfinishedPause*(attempt%3===0?12:attempt%3===1?6:18)+sameDay*8+classOnDay*.6+p.slot*.08-size*.5-blockBonus+candidate.rooms.changes*5+gaps*(attempt%3===0?7:attempt%3===1?14:3)+
       (attempt?random()*2:p.day*.02);
     if(val<cost){cost=val;selected=candidate;}
    }
@@ -675,7 +714,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,stric
   onProgress(best.lessons.length,total,usedAttempts,"search");
   // Não desperdiça todo o tempo em tentativas idênticas quando a
   // cobertura e a composição já são ideais; reserva busca local.
-  if(usedAttempts>=3&&best.lessons.length===total&&best.preferredMatched===total&&best.teacherGaps+best.classGaps===0&&best.spaceChanges===0)break;
+  if(usedAttempts>=3&&best.lessons.length===total&&best.preferredMatched===total&&!best.intervalIssues.length&&best.teacherGaps+best.classGaps===0&&best.spaceChanges===0)break;
   await new Promise(r=>setTimeout(r,0));
  }
  if(cancelled())return null;
@@ -697,6 +736,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,stric
   else if(d.requiresRoom&&d.cells.length)reason="Horários ou espaços compatíveis disputados pelas turmas/professores. Revise as reservas e disponibilidade.";
   else if(d.cells.length<d.workload)reason="Quantidade de períodos compatíveis inferior à carga prevista.";
   if(strictBlocks&&d.teacherCells&&d.cells.length&&((teacherCounts.get(d.teacherId)||0)<teacherLimit(teachers.get(d.teacherId))))reason="Não foi encontrado um bloco consecutivo compatível com as restrições. Mantida a prioridade dos blocos.";
+  if(strictBlocks&&d.teacherCells&&d.cells.length&&reason.startsWith("Não foi encontrado"))reason+=" Aulas antes e depois do intervalo não podem ter disciplinas ou docentes diferentes.";
   return {...d,cells:undefined,target:undefined,placed,missing,reason};
  }).filter(d=>d.missing>0);
  const errors=hardIssues(s,best.lessons,rows,{requireCurriculum:true});
@@ -709,5 +749,5 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,stric
  const blockViolations=demands.filter(d=>best.mismatches.has(d.key)).map(d=>({classId:d.classId,subjectId:d.subjectId,teacherId:d.teacherId,workload:d.workload,expected:preferredBlocks(d.workload),found:[...(runs.get(d.key)||[])].sort((a,b)=>a-b),unmatched:best.mismatches.get(d.key)}));
  const strictBlocked=strictBlocks&&blockViolations.length>0;
  return {lessons:best.lessons,total,allocated:best.lessons.length,withSpace:best.lessons.filter(l=>l.spaceId).length,spaceChanges:best.spaceChanges,pending,retained:unchanged,attempts:usedAttempts,complete:best.lessons.length===total,pairs:best.pairs,triples:best.triples,quadruples:best.quadruples,pairedLessons:best.pairedLessons,tripledLessons:best.tripledLessons,quadrupledLessons:best.quadrupledLessons,singleLessons:best.singleLessons,longRuns:best.longRuns,longLessons:best.longLessons,preferredMatched:best.preferredMatched,
-  quality:{before:metrics(before),after:metrics(best)},optimization:{examined:refined.examined,repaired:refined.repairs,improvements:refined.improvements},noImprovement,strictBlocks,strictBlocked,blockViolations};
+  quality:{before:metrics(before),after:metrics(best)},optimization:{examined:refined.examined,repaired:refined.repairs,improvements:refined.improvements},noImprovement,strictBlocks,strictBlocked,blockViolations,intervalViolations:best.intervalIssues,intervalBlocked:best.intervalIssues.length>0};
 }
