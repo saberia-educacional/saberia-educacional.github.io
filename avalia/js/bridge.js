@@ -1,4 +1,4 @@
-import {buildTargets,normalize} from './model.js?v=1';
+import {buildTargets,normalize} from './model.js?v=1.1';
 export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
  const {doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,serverTimestamp,runTransaction,onSnapshot}=sdk;
  let frame=null,uid=null,stopWatch=null;
@@ -15,7 +15,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
-  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=1';host.append(frame);document.body.append(host);return true;
+  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=1.1';host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
@@ -58,8 +58,8 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    }
    return {userName:p.name||auth.currentUser.displayName||'Usuário',uid:capturedUid,items:out.sort((a,b)=>Number(b.preferred)-Number(a.preferred)||a.name.localeCompare(b.name,'pt-BR'))};
   }
-  async function loadCatalog(i,p){
-   const c=await context(i),m=await get(period(i,p));
+  async function loadCatalog(i,p,verifiedContext=null){
+   const c=verifiedContext||await context(i),m=await get(period(i,p));
    if(!m||m.status!=='aberto')throw Error('O período letivo não está aberto.');
    let data,teacherId=null,revisionId='';
    if(c.mode==='teacher'){
@@ -72,6 +72,18 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    }
    if(!data)throw Error('Cadastros de Horários indisponíveis para este período.');
    return {periodId:p,periodLabel:m.name,revisionId,targets:buildTargets(data,teacherId)};
+  }
+  // O erro de permissão do SDK é genérico. Identificamos a operação sem
+  // mostrar IDs, dados dos cadastros, credenciais ou informações pessoais.
+  async function savePhase(phase,operation,meta={}){
+   try{return await operation();}
+   catch(error){
+    if(error?.code!=='permission-denied'&&error?.code!=='unauthenticated')throw error;
+    console.warn('Avalia+ V1.1: operação recusada',{phase,code:error.code,...meta});
+    const e=new Error('O servidor recusou a operação.');
+    e.code=error.code;e.avaliaPhase=phase;e.avaliaTargets=meta.targets;
+    throw e;
+   }
   }
   function watch(c,onLost){
    assert();if(stopWatch)stopWatch();
@@ -97,20 +109,27 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
     const [records,ps,branding]=await Promise.all([list(q),list(pq),get(doc(db,'institution_branding',i)).catch(()=>null)]);
     assert();return {context:c,records,periods:ps.map(p=>({id:p.id,name:p.name,status:p.status,startDate:p.startDate})),logo:branding?.logoDataUrl||''};
    },
-   catalog:loadCatalog,
+   catalog:(i,p)=>loadCatalog(i,p),
    async save(i,input,existing){
-    const c=await context(i),catalog=await loadCatalog(i,input.periodId),scope=c.mode==='teacher'?'docente':'institucional';
-    // Edição por gestor preserva a autoria e a abrangência de uma avaliação docente.
+    const c=await savePhase('AV-01',()=>context(i));
+    const catalog=await savePhase('AV-02',()=>loadCatalog(i,input.periodId,c));
+    const scope=c.mode==='teacher'?'docente':'institucional';
     const normalized=normalize(input,catalog,existing?.scope||scope);
-    const ref=existing?record(i,existing.id):doc(evals(i));
-    await runTransaction(db,async tx=>{
-     assert();
-     if(existing){
-      const old=await tx.get(ref);const d=old.data();
+    // Criação é uma única gravação atômica; transações continuam obrigatórias
+    // na edição e no arquivamento, para detectar alterações concorrentes.
+    if(!existing){
+     assert();const ref=doc(evals(i)),stamp=serverTimestamp();
+     const payload={...normalized,institutionId:i,createdBy:capturedUid,createdAt:stamp,
+      updatedBy:capturedUid,updatedAt:stamp,version:1,archived:false};
+     await savePhase('AV-03',()=>setDoc(ref,payload),{scope,targets:normalized.targets.length});
+    }else{
+     const ref=record(i,existing.id);
+     await savePhase('AV-04',()=>runTransaction(db,async tx=>{
+      assert();const old=await tx.get(ref),d=old.data();
       if(!old.exists()||d.version!==existing.version||d.archived)throw Error('Registro atualizado em outra sessão ou arquivado. Atualize a lista.');
       tx.update(ref,{...normalized,scope:d.scope,networkId:d.networkId,updatedBy:capturedUid,updatedAt:serverTimestamp(),version:d.version+1});
-     }else tx.set(ref,{...normalized,institutionId:i,createdBy:capturedUid,createdAt:serverTimestamp(),updatedBy:capturedUid,updatedAt:serverTimestamp(),version:1,archived:false});
-    });
+     }),{scope:normalized.scope,targets:normalized.targets.length});
+    }
     assert();
    },
    async archive(i,r,archived){

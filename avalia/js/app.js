@@ -1,11 +1,19 @@
-import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf,filterRecords} from './model.js?v=1';
+import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf,filterRecords} from './model.js?v=1.1';
 const $=id=>document.getElementById(id);
 const bridge=window.parent!==window?window.parent.getSaberiaAvaliaSession?.(window):null;
 const editor=$('editor'),details=$('details'),form=$('evaluationForm');
 const state={choices:[],data:null,uid:'',view:'dashboard',filters:{search:'',status:'',scope:'',year:'',archived:false},busy:false,epoch:0};
 let catalog=null,selected=new Set(),editing=null,catalogEpoch=0,saving=false,toastTimer;
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,5000);}
-function errorText(e){return e?.code==='permission-denied'?'Acesso não autorizado ou permissões alteradas. Verifique seu vínculo e as regras do Firestore.':e?.code==='unavailable'?'Sem conexão com o servidor. Atualize e tente novamente.':e?.message||'Não foi possível completar a operação.';}
+function errorText(e){
+ if(e?.code==='permission-denied'||e?.code==='unauthenticated'){
+  const phases={'AV-01':'O servidor recusou a conferência da sessão e do vínculo.','AV-02':'O servidor recusou a conferência do período ou dos cadastros.','AV-03':'O Firestore recusou a criação da avaliação.','AV-04':'O Firestore recusou a atualização da avaliação.'};
+  const phase=e.avaliaPhase;
+  if(phases[phase])return phases[phase]+' Código '+phase+(Number.isInteger(e.avaliaTargets)?' | '+e.avaliaTargets+' combinação(ões) selecionada(s)':'')+'. Informe este código ao suporte.';
+  return 'Acesso não autorizado ou permissões alteradas. Verifique seu vínculo e as regras do Firestore.';
+ }
+ return e?.code==='unavailable'?'Sem conexão com o servidor. Atualize e tente novamente.':e?.message||'Não foi possível completar a operação.';
+}
 function gate(msg,retry=true){
  ++state.epoch;++catalogEpoch;state.data=null;state.busy=false;catalog=null;selected.clear();editing=null;saving=false;
  if(editor.open)editor.close();if(details.open)details.close();form.reset();$('targets').replaceChildren();$('detailsBody').replaceChildren();$('content').replaceChildren();

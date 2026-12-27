@@ -25,7 +25,11 @@ function str(v,max,label,required=true){
  const s=String(v??'').trim();if((required&&!s)||s.length>max)throw Error(label+': '+(required?'informe até ':'limite de ')+max+' caracteres.');return s;
 }
 export function normalize(input,catalog,scope){
- if(!catalog||!catalog.periodId)throw Error('Selecione um período letivo disponível.');
+ if(!catalog||typeof catalog.periodId!=='string'||catalog.periodId.length>102||!/^p_[a-z0-9_]+$/.test(catalog.periodId))throw Error('Selecione um período letivo disponível.');
+ // A regra compara o rótulo com o nome armazenado no período: preserve o valor exato.
+ const periodLabel=catalog.periodLabel;
+ if(typeof periodLabel!=='string'||!periodLabel.trim()||periodLabel.length>80)throw Error('Nome do período letivo inválido.');
+ if(catalog.revisionId!=null&&(typeof catalog.revisionId!=='string'||catalog.revisionId.length>100))throw Error('Revisão acadêmica inválida.');
  const requested=Array.isArray(input.targetKeys)?[...new Set(input.targetKeys)]:[];
  if(!requested.length||requested.length>MAX_TARGETS)throw Error('Selecione de 1 a '+MAX_TARGETS+' combinações de turma, disciplina e responsável.');
  const targets=requested.map(k=>catalog.targets.find(t=>keyOf(t)===k));
@@ -38,7 +42,7 @@ export function normalize(input,catalog,scope){
  if(!Object.hasOwn(STATUSES,input.status))throw Error('Situação inválida.');
  if(input.status!=='rascunho'&&!date)throw Error('Informe a data de aplicação para planejar ou marcar como aplicada.');
  return {scope,networkId:null,title:str(input.title,160,'Título'),type:str(input.type,80,'Tipo de avaliação'),year,
-  periodId:catalog.periodId,periodLabel:str(catalog.periodLabel,80,'Período letivo'),revisionId:catalog.revisionId||'',
+  periodId:catalog.periodId,periodLabel,revisionId:catalog.revisionId||'',
   term:str(input.term,80,'Período avaliativo'),stage:str(input.stage,80,'Etapa de ensino'),grade:str(input.grade,100,'Ano/Série',false),
   date,score,notes:str(input.notes,4000,'Orientações',false),status:input.status,targets};
 }
