@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SABERIA | Avalia+</title>
+<link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body>
+<section id="gate" class="gate">
+ <div class="gate-card"><img src="logo-saberia.png" alt="SABERIA Educacional"><h1>Avalia+</h1><p id="gateMessage" role="status">Verificando a sessão institucional…</p><button class="btn secondary" id="gateRetry" hidden>Verificar acesso novamente</button><a class="btn secondary" id="gateBack" href="../" target="_top">Voltar ao SABERIA</a></div>
+</section>
+<div id="shell" class="shell" hidden>
+ <aside class="sidebar" id="sidebar">
+  <button class="nav mobile-close" id="closeMenu">← Fechar menu</button>
+  <div class="brand"><img src="logo-saberia.png" alt="SABERIA Educacional"></div>
+  <div class="module"><span aria-hidden="true">✓</span> Avalia+</div>
+  <div class="institution-brand" id="institutionBrand" hidden><img id="institutionLogo" alt="Logo institucional"><strong id="sidebarInstitution"></strong></div>
+  <nav aria-label="Navegação do Avalia+">
+   <button class="nav active" data-view="dashboard"><span aria-hidden="true">▦</span> Visão geral</button>
+   <button class="nav" data-view="evaluations"><span aria-hidden="true">▤</span> Avaliações</button>
+   <div class="nav-divider"></div>
+   <button class="nav future" disabled>Banco de questões <small>Em breve</small></button>
+   <button class="nav future" disabled>Elaboração de provas</button>
+   <button class="nav future" disabled>Correção de provas</button>
+   <button class="nav future" disabled>Desempenho</button>
+   <button class="nav future" disabled>Intervenções pedagógicas</button>
+   <button class="nav future" disabled>Relatórios</button>
+  </nav>
+  <button class="nav back" id="backBtn"><span aria-hidden="true">←</span> Voltar ao SABERIA</button>
+  <small class="sidebar-footer">AVALIA+ · V1</small>
+ </aside>
+ <main class="main">
+  <header class="topbar">
+    <button class="btn secondary mobile-menu" id="mobileMenu" aria-label="Abrir menu" aria-expanded="false">☰</button>
+    <div class="heading"><small>SABERIA EDUCACIONAL / AVALIAÇÃO</small><h1 id="pageTitle">Visão geral</h1><p id="institutionName"></p></div>
+    <div class="top-actions"><label for="institutionPicker" class="sr">Instituição</label><select id="institutionPicker"></select><div class="account"><strong id="userName"></strong><small id="accessRole"></small></div><button id="reload" class="btn secondary">Atualizar</button><button id="logout" class="btn secondary">Sair</button></div>
+  </header>
+  <div id="content" class="content" aria-live="polite"></div>
+  <footer> SABERIA EDUCACIONAL · Avalia+ <span>Integrado ao Firestore</span></footer>
+ </main>
+</div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="editor"><form id="evaluationForm">
+ <header class="dialog-header"><div><small>GESTÃO DE AVALIAÇÕES</small><h2 id="editTitle">Nova avaliação</h2></div><button type="button" class="btn secondary" data-close>Fechar</button></header>
+ <div class="dialog-body">
+  <div id="editorNotice" class="notice"></div>
+  <div class="form-grid">
+   <label class="full">Título da avaliação <input name="title" maxlength="160" required placeholder="Ex.: Avaliação diagnóstica de Matemática"></label>
+   <label>Tipo de avaliação <input name="type" list="types" maxlength="80" required placeholder="Selecione ou digite um tipo"><datalist id="types"></datalist></label>
+   <label>Abrangência <input name="scopeLabel" readonly></label>
+   <label>Ano letivo <input name="year" type="number" min="1900" max="2200" required></label>
+   <label>Período letivo (Horários) <select name="periodId" required></select></label>
+   <label>Período avaliativo <input name="term" maxlength="80" required placeholder="Ex.: 1º bimestre"></label>
+   <label>Etapa de ensino <input name="stage" maxlength="80" list="stages" required placeholder="Selecione ou digite"><datalist id="stages"><option>Educação Infantil</option><option>Ensino Fundamental</option><option>Ensino Médio</option><option>Educação Profissional e Tecnológica</option><option>Ensino Superior</option><option>Educação de Jovens e Adultos</option></datalist></label>
+   <label>Ano / Série / Módulo <input name="grade" maxlength="100" placeholder="Ex.: 2ª série"></label>
+   <label>Pontuação total <input name="score" type="number" min="0.01" max="10000" step="any" required></label>
+   <label>Data de aplicação <input name="date" type="date"></label>
+   <label>Situação <select name="status"><option value="rascunho">Rascunho</option><option value="planejada">Planejada</option><option value="aplicada">Aplicada</option></select></label>
+   <fieldset class="full"><legend>Turmas, disciplinas e professores responsáveis</legend><p id="catalogNote" class="muted">Selecione um período letivo para carregar os cadastros.</p><input id="targetSearch" type="search" placeholder="Buscar turma, disciplina ou professor" aria-label="Buscar vínculos acadêmicos" hidden><div id="targets" class="targets"></div><p id="targetCount" class="muted"></p></fieldset>
+   <label class="full">Orientações / observações <textarea name="notes" maxlength="4000" rows="4" placeholder="Instruções, materiais permitidos ou outras informações"></textarea></label>
+  </div>
+  <p id="formError" class="error" role="alert" hidden></p>
+ </div>
+ <footer class="dialog-footer"><button type="button" class="btn secondary" data-close>Cancelar</button><button class="btn primary" id="save" type="submit">Salvar avaliação</button></footer>
+ </form></dialog>
+<dialog id="details"><header class="dialog-header"><h2>Detalhes da avaliação</h2><button class="btn secondary" data-close-details>Fechar</button></header><div class="dialog-body" id="detailsBody"></div></dialog>
+<script>if(window.top===window.self)window.location.replace(new URL('../?modulo=avalia',window.location.href).href);</script>
+<script type="module" src="js/app.js?v=1"></script>
+</body></html>

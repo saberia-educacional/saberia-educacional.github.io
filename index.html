@@ -139,6 +139,8 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 
 
 /* Módulo integrado: a página principal conserva a sessão Firebase ativa. */
+#avalia-host{position:fixed;inset:0;z-index:10001;display:flex;background:#f4f6fa}
+#avalia-host iframe{width:100%;height:100%;border:0;display:block}
 #horarios-host{position:fixed;inset:0;z-index:10001;display:flex;background:#f4f6fa}
 #horarios-host[hidden]{display:none!important}
 #horarios-frame{width:100%;height:100%;border:0;display:block;background:#f4f6fa}
@@ -285,6 +287,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebas
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction, orderBy, limit } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
+import {createAvalia} from "./avalia/js/bridge.js?v=1";
 import {AUDIT_KINDS,AUDIT_LIMIT,sameDraftVersion} from "./horarios/js/audit.js?v=20";
 import {prepareDailyEvent,activeEvents} from "./horarios/js/daily.js?v=17";
 import {validCalendarDate,normalizeCalendarInput,calendarMap,withCalendar,calendarChangeConflict} from "./horarios/js/calendar.js?v=17";
@@ -310,7 +313,7 @@ let authEpoch = 0;
 let authOperation = false;
 let managerInstitution=null,managerMembers=[];
 function clearAccessContext(){
- resetNotifications();resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
+ avalia.close();resetNotifications();resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
  window.adminUsersCache=[];window.saberiaInstitutions=[];window.saberiaApprovedUsers=[];
  window.saberiaInstitutionMemberships=[];window.saberiaAllUsers=[];window.saberiaManagerScopes=[];
  const nav=document.getElementById('admin-nav');if(nav)nav.style.display='none';
@@ -460,6 +463,27 @@ async function loadProfileLogo(){
 
 // O link direto do módulo regressa à página principal com esta intenção.
 let pendingModule=new URLSearchParams(window.location.search).get('modulo');
+let pendingAvalia=pendingModule==='avalia';
+const avalia=createAvalia({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,serverTimestamp,runTransaction,onSnapshot},approvedSession,preferredInstitution:()=>dashboardBrandId,back:()=>showAppHome(),logout:()=>window.firebaseLogout()});
+window.getSaberiaAvaliaSession=requester=>avalia.connect(requester);
+function clearAvaliaIntent(){
+ pendingAvalia=false;const url=new URL(window.location.href);
+ if(url.searchParams.get('modulo')==='avalia'){url.searchParams.delete('modulo');history.replaceState(null,'',url);}
+}
+function openAvalia(){
+ if(!approvedSession())return false;
+ closeHorarios();clearHorariosIntent();clearAvaliaIntent();return avalia.open();
+}
+window.openAvaliaEntry=function(){
+ pendingAvalia=true;
+ if(approvedSession()){
+  if(!document.getElementById('app-dashboard').classList.contains('active'))renderDashboard(auth.currentUser,currentProfile);
+  else openAvalia();
+  return;
+ }
+ if(auth.currentUser){renderAccount(auth.currentUser,currentProfile);return;}
+ openModal('login');
+};
 let pendingHorarios=['horarios','meu-horario'].includes(pendingModule);
 let pendingHorariosView=pendingModule==='meu-horario'?'personal':'';
 let pendingHorariosShare=pendingModule==='horarios'&&validShareToken(new URLSearchParams(window.location.search).get('compartilhado'))?new URLSearchParams(window.location.search).get('compartilhado'):'';
@@ -494,6 +518,7 @@ function closeHorarios(){
 }
 function openHorarios(view=pendingHorariosView,context=null){
  if(!approvedSession())return false;
+ avalia.close();clearAvaliaIntent();
  const shared=pendingHorariosShare,personal=view==="personal",requested=shared?"shared":["personal","requests","daily"].includes(view)?view:"";
  clearHorariosIntent(!!shared);
  if(horariosFrame&&horariosSessionUid===auth.currentUser.uid)return true;
@@ -1211,7 +1236,7 @@ window.firebaseResetPassword=async function(){
  try{await sendPasswordResetEmail(auth,email);authMessage('Enviamos um link de recuperação para seu e-mail. Verifique também a caixa de spam.');}
  catch(error){authMessage(friendlyAuthError(error),true);}
 };
-window.firebaseLogout=async function(){try{closeHorarios();clearHorariosIntent();clearAccessContext();++authEpoch;await signOut(auth);document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');closeModal();toast('Você saiu da sua conta.');}catch(error){toast(friendlyAuthError(error));}};
+window.firebaseLogout=async function(){try{closeHorarios();clearHorariosIntent();avalia.close();clearAvaliaIntent();clearAccessContext();++authEpoch;await signOut(auth);document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');closeModal();toast('Você saiu da sua conta.');}catch(error){toast(friendlyAuthError(error));}};
 function jsValue(value){return escapeHtml(JSON.stringify(String(value)));}
 function escapeHtml(value=''){return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function renderAccount(user,profile){
@@ -1392,6 +1417,7 @@ function renderDashboard(user,profile){
  if(profile.role!=='admin_geral') checkInstitutionManagerAccess(user.uid);
  resetNotifications();showAppHome();loadDashboardBranding(user.uid);
  if(pendingHorarios)openHorarios();
+ else if(pendingAvalia)openAvalia();
 }
 function appHomeMarkup(){
  const admin=adminSession();
@@ -1409,6 +1435,7 @@ function showAppHome(){document.getElementById('app-page-title').textContent='Vi
 function showAppModules(){document.getElementById('app-page-title').textContent='Meus ambientes';document.getElementById('app-view').innerHTML=`<p style="color:#64748b;font-size:13px">Selecione um dos ambientes para conhecer seus recursos e a proposta de utilização.</p><div class="app-modules">${moduleCards()}</div>`;setActiveNav(1)}
 function setActiveNav(index){document.querySelectorAll('.app-nav button').forEach((b,i)=>b.classList.toggle('active',i===index))}
 function openAppModule(id){
+ if(id==='avalia'){window.openAvaliaEntry();return;}
  if(id==='horarios'||id==='meu-horario'){
   if(!approvedSession()){toast('Entre com uma conta aprovada para acessar os horários.');return;}
   openHorarios(id==='meu-horario'?'personal':'');return;
@@ -1846,7 +1873,7 @@ window.deactivateInstitutionMembership=async function(id){
  catch(error){console.error('Erro ao encerrar vínculo:',error);toast('Não foi possível encerrar o vínculo. Confira as regras do Firestore.');}
 };
 
-function showPublicSite(){closeHorarios();resetNotifications();document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');window.scrollTo({top:0,behavior:'smooth'});}
+function showPublicSite(){closeHorarios();avalia.close();clearAvaliaIntent();resetNotifications();document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');window.scrollTo({top:0,behavior:'smooth'});}
 Object.assign(window,{showAppHome,showAppModules,showAppSection,showAdminPanel,showPublicSite,openAppModule});
 window.addEventListener('hashchange',()=>{if(auth.currentUser&&currentProfile?.status==='aprovado')renderDashboard(auth.currentUser,currentProfile)});
 onAuthStateChanged(auth,async user=>{
@@ -1854,7 +1881,7 @@ onAuthStateChanged(auth,async user=>{
  if(user&&authOperation&&currentProfileUid===user.uid)return;
  closeHorarios();clearAccessContext();
  document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');
- if(!user){if(pendingHorarios&&!authOperation)openModal('login');return;}
+ if(!user){if((pendingHorarios||pendingAvalia)&&!authOperation)openModal('login');return;}
  if(authOperation)return;
  try{const snap=await getDoc(doc(db,'users',user.uid));if(epoch!==authEpoch||auth.currentUser?.uid!==user.uid||authOperation)return;renderAccount(user,setProfile(user,snap.exists()?snap.data():null));}
  catch(error){console.error(error);toast('Não foi possível carregar seu perfil. Atualize a página.');}
@@ -1874,7 +1901,7 @@ const services={
  marketplace:{title:"Marketplace Educacional",tag:"Produtos e serviços",desc:"Uma vitrine para encontrar e oferecer soluções úteis para ensinar e aprender.",features:["Materiais didáticos digitais","Cursos e formações independentes","Serviços profissionais especializados","Ferramentas e recursos para instituições","Perfis de produtores e catálogo de ofertas"]},
  comunidade:{title:"Comunidade SABERIA",tag:"Pessoas e ideias conectadas",desc:"Um ambiente de colaboração para compartilhar experiências e desenvolver iniciativas.",features:["Grupos por tema e área de interesse","Publicações e troca de experiências","Divulgação de eventos e projetos","Conexão entre profissionais e instituições","Oportunidades de parceria"]}
 };
-function openService(id){const s=services[id];document.getElementById('modal-content').innerHTML=`<div class="kicker">${s.tag}</div><h2 id="modal-title">${s.title}</h2><p>${s.desc}</p><h3 style="font-size:1rem;margin-top:20px">O que este ambiente contempla</h3><ul>${s.features.map(x=>`<li>${x}</li>`).join('')}</ul><div class="notice">Este é o catálogo inicial da plataforma. Os serviços estão apresentados como proposta funcional de produto; integrações, contas e recursos online serão ativados nas próximas etapas de desenvolvimento.</div><button class="btn btn-primary" onclick="closeModal();openModal('cadastro')">Tenho interesse →</button>`;showModal()}
+function openService(id){if(id==='avalia'&&window.openAvaliaEntry){window.openAvaliaEntry();return;}const s=services[id];document.getElementById('modal-content').innerHTML=`<div class="kicker">${s.tag}</div><h2 id="modal-title">${s.title}</h2><p>${s.desc}</p><h3 style="font-size:1rem;margin-top:20px">O que este ambiente contempla</h3><ul>${s.features.map(x=>`<li>${x}</li>`).join('')}</ul><div class="notice">Este é o catálogo inicial da plataforma. Os serviços estão apresentados como proposta funcional de produto; integrações, contas e recursos online serão ativados nas próximas etapas de desenvolvimento.</div><button class="btn btn-primary" onclick="closeModal();openModal('cadastro')">Tenho interesse →</button>`;showModal()}
 function openModal(type){
  const c=document.getElementById('modal-content');
  if(type==='login')c.innerHTML=`<div class="kicker">Bem-vindo de volta</div><h2 id="modal-title">Entrar na SABERIA</h2><p>Acesse sua área de aprendizagem e colaboração.</p><form onsubmit="firebaseLogin(event)"><div class="field"><label for="login-email">E-mail</label><input id="login-email" type="email" autocomplete="username" required placeholder="seuemail@exemplo.com"></div><div class="field"><label for="login-pass">Senha</label><input id="login-pass" type="password" autocomplete="current-password" required placeholder="Sua senha"></div><button class="btn btn-primary" type="submit">Entrar</button></form><button class="btn btn-outline" style="width:100%;margin-top:10px" onclick="firebaseGoogleLogin()">Continuar com Google</button><button class="btn btn-soft" style="width:100%;margin-top:10px" onclick="firebaseResetPassword()">Esqueci minha senha</button><p id="auth-feedback" class="notice" role="status">Acesso protegido pelo Firebase.</p>`;
