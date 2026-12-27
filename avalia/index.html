@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SABERIA | Avalia+</title>
-<link rel="stylesheet" href="css/style.css?v=3.0">
+<link rel="stylesheet" href="css/style.css?v=4.0">
 </head>
 <body>
 <section id="gate" class="gate">
@@ -21,14 +21,14 @@
    <button class="nav" data-view="agenda"><span aria-hidden="true">▣</span> Agenda de avaliações</button>
    <div class="nav-divider"></div>
    <button class="nav" data-view="questions"><span aria-hidden="true">▧</span> Banco de questões</button>
-   <button class="nav future" disabled>Elaboração de provas</button>
+   <button class="nav" data-view="proofs"><span aria-hidden="true">▥</span> Elaboração de provas</button>
    <button class="nav future" disabled>Correção de provas</button>
    <button class="nav future" disabled>Desempenho</button>
    <button class="nav future" disabled>Intervenções pedagógicas</button>
    <button class="nav future" disabled>Relatórios</button>
   </nav>
   <button class="nav back" id="backBtn"><span aria-hidden="true">←</span> Voltar ao SABERIA</button>
-  <small class="sidebar-footer">AVALIA+ · V3.1</small>
+  <small class="sidebar-footer">AVALIA+ · V4.0</small>
  </aside>
  <main class="main">
   <header class="topbar">
@@ -105,6 +105,53 @@
  </form>
 </dialog>
 <dialog id="questionDetails" class="question-dialog"><header class="dialog-header"><h2>Visualizar questão</h2><button class="btn secondary" id="qDetailsClose">Fechar</button></header><div class="dialog-body" id="qDetailsBody"></div></dialog>
+<dialog id="proofEditor" class="proof-editor">
+ <form id="proofForm">
+  <header class="dialog-header"><div><small>ELABORAÇÃO DE PROVAS</small><h2 id="pEditorTitle">Nova prova</h2></div><button id="pCancel" type="button" class="btn secondary">Fechar</button></header>
+  <div class="dialog-body">
+   <label>Avaliação vinculada<select name="evaluationId" required></select></label>
+   <p id="pEvalSummary" class="muted p-eval-summary"></p>
+   <div id="pBuilder" hidden>
+    <section class="p-section"><h3>Identificação e configuração</h3>
+     <div class="form-grid">
+      <label class="full">Título da prova<input name="title" maxlength="160" required></label>
+      <label class="full">Orientações ao estudante<textarea name="instructions" maxlength="4000" rows="3" placeholder="Materiais permitidos, duração, instruções de resposta"></textarea></label>
+      <label>Versões<select name="formCount"><option value="1">Prova única</option><option value="2">Versões A e B</option><option value="3">Versões A, B e C</option><option value="4">Versões A, B, C e D</option></select></label>
+      <label>Linhas por questão discursiva<select name="responseLines"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select></label>
+      <label class="p-check"><input type="checkbox" name="shuffleQuestions" checked> Embaralhar ordem das questões</label>
+      <label class="p-check"><input type="checkbox" name="shuffleOptions" checked> Embaralhar alternativas de múltipla escolha</label>
+      <label class="p-check"><input type="checkbox" name="showPoints" checked> Exibir valor de cada questão na prova</label>
+      <p class="muted">A versão A mantém a ordem da montagem. Verdadeiro/Falso mantém suas opções fixas.</p>
+     </div>
+    </section>
+    <div class="p-builder-grid">
+     <section class="p-section p-bank-section">
+      <h3>Banco de questões</h3>
+      <input id="pQuestionSearch" type="search" placeholder="Enunciado, conteúdo ou autor" aria-label="Pesquisar questões">
+      <div class="p-bank-filters">
+       <select id="pDisciplineFilter" aria-label="Disciplina"><option value="">Todas as disciplinas</option></select>
+       <select id="pTypeFilter" aria-label="Tipo de questão"><option value="">Todos os tipos</option><option value="multipla">Múltipla escolha</option><option value="vf">Verdadeiro/Falso</option><option value="discursiva">Discursiva</option></select>
+       <select id="pDifficultyFilter" aria-label="Dificuldade"><option value="">Todas as dificuldades</option><option value="facil">Fácil</option><option value="media">Média</option><option value="dificil">Difícil</option></select>
+      </div>
+      <div class="p-draw"><label>Quantidade a sortear<input id="pDrawCount" type="number" min="1" max="60" step="1" value="5"></label><button class="btn secondary" type="button" data-p="draw">Sortear questões</button></div>
+      <p id="pBankCount" class="muted"></p><div id="pBankList" class="p-bank-list"></div>
+     </section>
+     <section class="p-section p-picked-section">
+      <h3>Questões da prova</h3>
+      <label>Distribuição da pontuação<select name="pointMode"><option value="equal">Igual (automática)</option><option value="custom">Personalizada por questão</option></select></label>
+      <p class="muted">Ajuste a ordem pelos botões ↑ e ↓. As questões já salvas conservam uma cópia do conteúdo original.</p>
+      <div id="pSelected"></div>
+      <div id="pTotal" class="notice" role="status"></div>
+     </section>
+    </div>
+   </div>
+   <p id="pError" class="error" role="alert" hidden></p>
+  </div>
+  <footer class="dialog-footer"><div id="pSaveStatus" class="muted" role="status"></div><button class="btn secondary" id="pSaveDraft" type="submit">Salvar rascunho</button><button class="btn primary" id="pSaveReady" type="submit">Concluir prova</button></footer>
+ </form>
+</dialog>
+<dialog id="pInspect" class="question-dialog"><header class="dialog-header"><h2>Questão do banco</h2><button class="btn secondary" type="button" id="pInspectClose">Fechar</button></header><div id="pInspectBody" class="dialog-body"></div></dialog>
+<dialog id="proofPreview" class="proof-preview"><header class="dialog-header"><div><small>VISUALIZAÇÃO E IMPRESSÃO</small><h2 id="pPreviewTitle"></h2></div><button class="btn secondary" type="button" id="pPreviewClose">Fechar</button></header><div class="p-preview-toolbar"><label>Versão<select id="pPreviewVersion"></select></label><label>Documento<select id="pPreviewKind"><option value="student">Prova do estudante</option><option value="key">Gabarito do professor</option></select></label><button class="btn primary" type="button" id="pPrintOne">Imprimir versão</button><button class="btn secondary" type="button" id="pPrintAll">Imprimir todas</button></div><p class="muted p-preview-note" id="pPreviewNotice"></p><div id="pPreviewPaper" class="p-preview-paper"></div></dialog>
 <script>if(window.top===window.self)window.location.replace(new URL('../?modulo=avalia',window.location.href).href);</script>
-<script type="module" src="js/app.js?v=3.1"></script>
+<script type="module" src="js/app.js?v=4.0"></script>
 </body></html>

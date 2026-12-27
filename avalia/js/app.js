@@ -1,3 +1,4 @@
+import {createProofUI} from './proofs-ui.js?v=4.0';
 import {createQuestionUI} from './questions-ui.js?v=3.1';
 import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf} from './model.js?v=2.0';
 import {weekdays,todayISO,validDate,dateBR,monthOf,monthLabel,shiftMonth,calendarCells,addDays,overdue,cleanFilters,cleanAgenda,filterOptions,sortedRecords,agendaRecords,byDate,coincidences,managementCSV} from './planning.js?v=2.0';
@@ -6,6 +7,7 @@ const bridge=window.parent!==window?window.parent.getSaberiaAvaliaSession?.(wind
 const editor=$('editor'),details=$('details'),form=$('evaluationForm');
 const state={choices:[],data:null,uid:'',view:'dashboard',filters:cleanFilters(),agenda:cleanAgenda(),advanced:false,busy:false,epoch:0};
 const bank=createQuestionUI({root:$('content'),bridge,getContext:()=>state.data?.context,getUid:()=>state.uid,getDisciplines:()=>state.data?.records.flatMap(r=>r.targets.map(t=>t.subjectName))||[],isActive:()=>state.view==='questions'&&!state.busy,toast});
+const proofs=createProofUI({root:$('content'),bridge,getContext:()=>state.data?.context,getUid:()=>state.uid,getEvaluations:()=>state.data?.records||[],getBranding:()=>({name:state.data?.context.name||'',logo:$('printInstitutionLogo').hidden?'':$('printInstitutionLogo').src,saberia:new URL('logo-saberia.png',window.location.href).href}),isActive:()=>state.view==='proofs'&&!state.busy,toast});
 let catalog=null,selected=new Set(),editing=null,catalogEpoch=0,saving=false,toastTimer;
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,5000);}
 function errorText(e){
@@ -24,7 +26,7 @@ function setInstitutionLogo(logo=''){
  }
 }
 function gate(msg,retry=true){
- bank.reset();
+ bank.reset();proofs.reset();
  ++state.epoch;++catalogEpoch;state.data=null;state.busy=false;state.filters=cleanFilters();state.agenda=cleanAgenda();state.advanced=false;catalog=null;selected.clear();editing=null;saving=false;
  if(editor.open)editor.close();if(details.open)details.close();form.reset();$('targets').replaceChildren();$('detailsBody').replaceChildren();$('content').replaceChildren();
  setInstitutionLogo();$('institutionName').textContent='';$('sidebarInstitution').textContent='';$('institutionPicker').replaceChildren();
@@ -47,7 +49,7 @@ function setBusy(v){
  state.busy=v;$('institutionPicker').disabled=v;$('reload').disabled=v;
 }
 async function load(id){
- bank.reset();
+ bank.reset();proofs.reset();
  const ticket=++state.epoch;++catalogEpoch;
  if(editor.open)editor.close();if(details.open)details.close();
  state.data=null;setBusy(true);$('shell').hidden=false;$('gate').hidden=true;
@@ -72,9 +74,9 @@ async function load(id){
 function dateLabel(d){return dateBR(d);}
 function statusLabel(r){return r.archived?'Arquivada':(STATUSES[r.status]||r.status);}
 function setView(v){
- if(!['dashboard','evaluations','agenda','questions'].includes(v))return;state.view=v;
+ if(!['dashboard','evaluations','agenda','questions','proofs'].includes(v))return;state.view=v;
  document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===v);if(b.dataset.view===v)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
- $('pageTitle').textContent={dashboard:'Visão geral',evaluations:'Avaliações',agenda:'Agenda de avaliações',questions:'Banco de questões'}[v];
+ $('pageTitle').textContent={dashboard:'Visão geral',evaluations:'Avaliações',agenda:'Agenda de avaliações',questions:'Banco de questões',proofs:'Elaboração de provas'}[v];
  $('sidebar').classList.remove('open');$('mobileMenu').setAttribute('aria-expanded','false');if(state.data&&!state.busy)render();
 }
 function canCreate(){return state.data?.periods.some(p=>p.status==='aberto');}
@@ -126,7 +128,7 @@ function renderList(){
   const id=esc(r.id),classes=[...new Set(r.targets.map(x=>x.className))],subjects=[...new Set(r.targets.map(x=>x.subjectName))],teachers=[...new Set(r.targets.map(x=>x.teacherName))];
   const button=(a,label,extra='')=>'<button class="btn small '+(a==='archive'?'danger':'secondary')+'" data-act="'+a+'" data-id="'+id+'" '+extra+'>'+label+'</button>';
   const warnings=(overdue(r)?'<small class="warning-text">Prazo vencido</small>':'')+(overlaps.has(r.id)?'<small class="warning-text" title="'+esc(overlaps.get(r.id).join(', '))+'">Coincidência de data</small>':'');
-  return '<tr><td><strong>'+esc(r.title)+'</strong><small>'+esc(r.type)+' · '+esc(r.year)+' · '+esc(r.term)+'</small></td><td>'+esc(SCOPES[r.scope]||r.scope)+'</td><td>'+esc(classes.join(', '))+'<small>'+esc(subjects.join(', '))+'</small><small>'+esc(teachers.join(', '))+'</small></td><td>'+esc(dateLabel(r.date))+'<small>'+esc(r.score)+' pontos</small></td><td><span class="pill '+esc(r.archived?'':r.status)+'">'+esc(statusLabel(r))+'</span>'+warnings+'</td><td class="no-print"><div class="actions">'+button('details','Detalhes')+(r.archived?button('restore','Restaurar'):button('edit','Editar')+button('archive','Arquivar'))+button('duplicate','Duplicar',canCreate()?'':'disabled')+'</div></td></tr>';
+  return '<tr><td><strong>'+esc(r.title)+'</strong><small>'+esc(r.type)+' · '+esc(r.year)+' · '+esc(r.term)+'</small></td><td>'+esc(SCOPES[r.scope]||r.scope)+'</td><td>'+esc(classes.join(', '))+'<small>'+esc(subjects.join(', '))+'</small><small>'+esc(teachers.join(', '))+'</small></td><td>'+esc(dateLabel(r.date))+'<small>'+esc(r.score)+' pontos</small></td><td><span class="pill '+esc(r.archived?'':r.status)+'">'+esc(statusLabel(r))+'</span>'+warnings+'</td><td class="no-print"><div class="actions">'+button('details','Detalhes')+(r.archived?button('restore','Restaurar'):button('edit','Editar')+button('makeProof','Montar prova')+button('archive','Arquivar'))+button('duplicate','Duplicar',canCreate()?'':'disabled')+'</div></td></tr>';
  }).join('')+'</tbody></table>':'<div class="empty"><h3>Nenhuma avaliação encontrada</h3><p>'+(state.filters.archived?'As avaliações arquivadas aparecerão aqui.':'Cadastre uma avaliação ou altere os filtros.')+'</p></div>')+'</div><p class="scope-note muted">Coincidência de data: duas ou mais avaliações planejadas/aplicadas da mesma turma no mesmo período e dia, entre os registros aos quais você tem acesso. Não indica conflito de horário.</p>';
 }
 function renderAgenda(){
@@ -146,7 +148,7 @@ function renderAgenda(){
 }
 function render(){
  if(!state.data)return;
- if(state.view==='dashboard')dashboard();else if(state.view==='agenda')renderAgenda();else if(state.view==='questions')bank.show();else filtersPanel();
+ if(state.view==='dashboard')dashboard();else if(state.view==='agenda')renderAgenda();else if(state.view==='questions')bank.show();else if(state.view==='proofs')proofs.show();else filtersPanel();
 }
 function downloadCSV(records,label){
  if(!records.length){toast('Nenhuma avaliação para exportar.');return;}
@@ -294,6 +296,7 @@ $('content').onclick=async e=>{
  else{
   const r=state.data.records.find(x=>x.id===b.dataset.id);if(!r)return;
   if(a==='details')showDetails(r);if(a==='edit')showForm(r);if(a==='duplicate')showForm(r,true);
+  if(a==='makeProof'&&!r.archived){setView('proofs');proofs.startForEvaluation(r.id);}
   if(a==='archive'||a==='restore'){
    if(!confirm(a==='archive'?'Arquivar esta avaliação? O histórico será mantido.':'Restaurar esta avaliação para a lista ativa?'))return;
    const id=state.data.context.id,ticket=state.epoch;setBusy(true);b.disabled=true;

@@ -1,3 +1,4 @@
+import {validId,snapshotQuestion,normalizeProof,readProof} from './proofs-model.js?v=4.0';
 import {normalizeQuestion,canManageQuestion} from './questions-model.js?v=3.1';
 import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=2.0';
 export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
@@ -11,6 +12,8 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
  const evals=i=>collection(db,'avalia_institutions',i,'evaluations');
  const questions=i=>collection(db,'avalia_institutions',i,'questions');
  const question=(i,id)=>doc(db,'avalia_institutions',i,'questions',id);
+ const proofs=i=>collection(db,'avalia_institutions',i,'exams');
+ const proof=(i,id)=>doc(db,'avalia_institutions',i,'exams',id);
  const record=(i,id)=>doc(db,'avalia_institutions',i,'evaluations',id);
  const rows=s=>s.docs.map(d=>({...d.data(),id:d.id}));
  function close(){if(stopWatch){stopWatch();stopWatch=null;}frame=null;uid=null;document.getElementById('avalia-host')?.remove();}
@@ -18,7 +21,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
-  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=3.1';host.append(frame);document.body.append(host);return true;
+  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=4.0';host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
@@ -176,8 +179,74 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    }
    assert();
   }
+  async function ownProof(i,id,version=null){
+   if(!validId(id))throw Error('Prova inválida.');
+   const d=await savePhase('PR-02',()=>get(proof(i,id)));
+   if(!d||d.institutionId!==i||d.createdBy!==capturedUid)throw Error('Prova não autorizada.');
+   if(version!==null&&d.version!==version)throw Error('Prova alterada em outra sessão. Atualize a lista.');
+   return {...d,id};
+  }
+  async function proofEvaluation(c,id){
+   if(!validId(id))throw Error('Selecione uma avaliação válida.');
+   const d=await savePhase('PR-03',()=>get(record(c.id,id)));
+   if(!d||d.institutionId!==c.id||d.archived||(c.mode==='teacher'&&(d.createdBy!==capturedUid||d.scope!=='docente')))throw Error('Avaliação indisponível ou arquivada.');
+   return {...d,id};
+  }
+  async function proofPatch(i,old,fields,phase){
+   assert();
+   await savePhase(phase,()=>updateDoc(proof(i,old.id),{...fields,version:old.version+1,updatedAt:serverTimestamp(),updatedBy:capturedUid}));
+   assert();
+  }
   return Object.freeze({
    choices,
+   async loadProofs(i){
+    await savePhase('PR-01',()=>context(i));
+    return await savePhase('PR-02',()=>list(query(proofs(i),where('createdBy','==',capturedUid))));
+   },
+   async saveProof(i,input,existing=null,copyFrom=null){
+    const c=await savePhase('PR-01',()=>context(i));
+    const old=existing?await ownProof(i,existing.id,existing.version):null;
+    if(old&&(old.archived||old.status!=='rascunho'))throw Error('Restaure ou reabra a prova antes de editar.');
+    const copy=copyFrom&&!old?await ownProof(i,copyFrom.id,copyFrom.version):null;
+    const base=old||copy;
+    if(base&&input.evaluationId!==base.evaluationId)throw Error('A avaliação vinculada não pode ser alterada.');
+    const e=await proofEvaluation(c,input.evaluationId);
+    // Avoid storing a snapshot of outdated assessment score/metadata.
+    if(input.evaluationVersion!==e.version)throw Error('A avaliação foi alterada. Atualize o Avalia+ e revise a prova.');
+    if(!['rascunho','pronta'].includes(input.status))throw Error('Situação da prova inválida.');
+    if(!Array.isArray(input.items)||input.items.length<1||input.items.length>60)throw Error('Selecione de 1 a 60 questões.');
+    const previous=base?readProof(base):null,snaps=new Map((previous?.questions||[]).map(q=>[q.id,q]));
+    const ids=new Set(),pending=[];
+    for(const item of input.items){
+     if(!validId(item?.id)||ids.has(item.id))throw Error('Questões repetidas ou inválidas.');
+     ids.add(item.id);if(!snaps.has(item.id))pending.push(item);
+    }
+    for(let j=0;j<pending.length;j+=8){
+     await Promise.all(pending.slice(j,j+8).map(async item=>{
+      const q=await savePhase('PR-04',()=>get(question(i,item.id)));
+      if(!q||q.institutionId!==i||q.archived||(q.createdBy!==capturedUid&&q.visibility!=='institucional'))throw Error('Uma questão não está mais disponível. Atualize o banco.');
+      if(q.version!==item.sourceVersion)throw Error('Uma questão foi alterada. Atualize o banco e selecione novamente.');
+      snaps.set(item.id,snapshotQuestion({...q,id:item.id}));
+     }));
+    }
+    const seed=previous?.seed??globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
+    const fields={...normalizeProof(input,e,snaps,seed),status:input.status};
+    if(old){await proofPatch(i,old,fields,'PR-06');return old.id;}
+    assert();const ref=doc(proofs(i)),stamp=serverTimestamp();
+    await savePhase('PR-05',()=>setDoc(ref,{...fields,archived:false,institutionId:i,createdBy:capturedUid,createdAt:stamp,updatedBy:capturedUid,updatedAt:stamp,version:1}));assert();return ref.id;
+   },
+   async archiveProof(i,r,archived){
+    await savePhase('PR-01',()=>context(i));
+    const old=await ownProof(i,r.id,r.version);
+    if(typeof archived!=='boolean'||old.archived===archived)throw Error('Prova desatualizada.');
+    await proofPatch(i,old,{archived},'PR-07');
+   },
+   async reopenProof(i,r){
+    await savePhase('PR-01',()=>context(i));
+    const old=await ownProof(i,r.id,r.version);
+    if(old.archived||old.status!=='pronta')throw Error('Prova indisponível para reabertura.');
+    await proofPatch(i,old,{status:'rascunho'},'PR-07');
+   },
    async loadQuestions(i){
     const c=await savePhase('BQ-01',()=>context(i));
     const own=query(questions(i),where('createdBy','==',capturedUid));
