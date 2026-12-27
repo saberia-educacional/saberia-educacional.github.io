@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SABERIA | Avalia+</title>
-<link rel="stylesheet" href="css/style.css?v=2.0">
+<link rel="stylesheet" href="css/style.css?v=2.1">
 </head>
 <body>
 <section id="gate" class="gate">
@@ -28,12 +28,14 @@
    <button class="nav future" disabled>Relatórios</button>
   </nav>
   <button class="nav back" id="backBtn"><span aria-hidden="true">←</span> Voltar ao SABERIA</button>
-  <small class="sidebar-footer">AVALIA+ · V2.0</small>
+  <small class="sidebar-footer">AVALIA+ · V2.1</small>
  </aside>
  <main class="main">
   <header class="topbar">
     <button class="btn secondary mobile-menu" id="mobileMenu" aria-label="Abrir menu" aria-expanded="false">☰</button>
+    <img id="printSaberiaLogo" class="print-logo print-logo-saberia" src="logo-saberia.png" alt="SABERIA Educacional" loading="eager">
     <div class="heading"><small>SABERIA EDUCACIONAL / AVALIAÇÃO</small><h1 id="pageTitle">Visão geral</h1><p id="institutionName"></p></div>
+    <img id="printInstitutionLogo" class="print-logo print-logo-institution" alt="Logo institucional" loading="eager" hidden>
     <div class="top-actions"><label for="institutionPicker" class="sr">Instituição</label><select id="institutionPicker"></select><div class="account"><strong id="userName"></strong><small id="accessRole"></small></div><button id="reload" class="btn secondary">Atualizar</button><button id="logout" class="btn secondary">Sair</button></div>
   </header>
   <div id="content" class="content" aria-live="polite"></div>
@@ -66,5 +68,5 @@
  </form></dialog>
 <dialog id="details"><header class="dialog-header"><h2>Detalhes da avaliação</h2><button class="btn secondary" data-close-details>Fechar</button></header><div class="dialog-body" id="detailsBody"></div></dialog>
 <script>if(window.top===window.self)window.location.replace(new URL('../?modulo=avalia',window.location.href).href);</script>
-<script type="module" src="js/app.js?v=2.0"></script>
+<script type="module" src="js/app.js?v=2.1"></script>
 </body></html>

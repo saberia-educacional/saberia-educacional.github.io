@@ -84,3 +84,17 @@ body:has(dialog[open]){overflow:hidden}.mobile-close{display:none}@media(max-wid
  .data-table thead{display:table-header-group} .data-table tr{break-inside:avoid}.pill{background:none!important;border:1px solid #ccc;padding:3px}.scope-note{font-size:9px}.list-result{font-size:10px}
 }
 .day-markers{display:flex;gap:4px}
+
+/* V2.1: actual image elements in the printable report header. */
+.print-logo{display:none}
+@media print{
+ .shell[hidden]{display:none!important}
+ .topbar{display:grid;grid-template-columns:39mm minmax(0,1fr) 39mm;gap:5mm;align-items:center;padding:0 0 4mm;margin-bottom:3mm;border-bottom:1px solid #b9c3d0;background:#fff;break-inside:avoid}
+ .topbar .heading{grid-column:2;grid-row:1;text-align:center;min-width:0;overflow-wrap:anywhere}
+ .topbar .heading h1{margin:2mm 0 1mm}
+ .topbar .heading p{margin:0}
+ .print-logo:not([hidden]){display:block;width:100%;max-width:39mm;height:17mm;object-fit:contain}
+ .print-logo-saberia{grid-column:1;grid-row:1;justify-self:start;object-position:left center}
+ .print-logo-institution{grid-column:3;grid-row:1;justify-self:end;object-position:right center}
+ .print-logo[hidden]{display:none!important}
+}

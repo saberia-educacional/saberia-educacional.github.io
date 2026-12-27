@@ -15,10 +15,16 @@ function errorText(e){
  }
  return e?.code==='unavailable'?'Sem conexão com o servidor. Atualize e tente novamente.':e?.message||'Não foi possível completar a operação.';
 }
+function setInstitutionLogo(logo=''){
+ for(const id of ['institutionLogo','printInstitutionLogo']){
+  const img=$(id);img.hidden=!logo;
+  if(logo)img.src=logo;else img.removeAttribute('src');
+ }
+}
 function gate(msg,retry=true){
  ++state.epoch;++catalogEpoch;state.data=null;state.busy=false;state.filters=cleanFilters();state.agenda=cleanAgenda();state.advanced=false;catalog=null;selected.clear();editing=null;saving=false;
  if(editor.open)editor.close();if(details.open)details.close();form.reset();$('targets').replaceChildren();$('detailsBody').replaceChildren();$('content').replaceChildren();
- $('institutionLogo').removeAttribute('src');$('institutionName').textContent='';$('sidebarInstitution').textContent='';$('institutionPicker').replaceChildren();
+ setInstitutionLogo();$('institutionName').textContent='';$('sidebarInstitution').textContent='';$('institutionPicker').replaceChildren();
  $('shell').hidden=true;$('gate').hidden=false;$('gateMessage').textContent=msg;$('gateRetry').hidden=!retry;
 }
 async function start(){
@@ -43,7 +49,7 @@ async function load(id){
  state.data=null;setBusy(true);$('shell').hidden=false;$('gate').hidden=true;
  $('institutionName').textContent=state.choices.find(x=>x.id===id)?.name||'';
  $('institutionPicker').value=id;$('content').innerHTML='<div class="loading">Carregando avaliações e períodos letivos…</div>';
- $('institutionBrand').hidden=true;$('institutionLogo').removeAttribute('src');
+ $('institutionBrand').hidden=true;setInstitutionLogo();
  try{
   const data=await bridge.load(id,()=>{if(ticket===state.epoch)gate('Seu acesso institucional foi alterado ou revogado. A visualização foi encerrada.');});
   if(ticket!==state.epoch)return;state.data=data;
@@ -51,7 +57,7 @@ async function load(id){
   $('accessRole').textContent={admin:'Administrador geral',manager:'Gestor institucional',teacher:'Professor'}[data.context.mode];
   $('sidebarInstitution').textContent=data.context.name;$('institutionBrand').hidden=false;
   const logo=typeof data.logo==='string'&&data.logo.length<=180000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data.logo)?data.logo:'';
-  $('institutionLogo').hidden=!logo;if(logo)$('institutionLogo').src=logo;
+  setInstitutionLogo(logo);
   setBusy(false);render();
  }catch(e){
   if(ticket!==state.epoch)return;
@@ -144,6 +150,24 @@ function downloadCSV(records,label){
  const url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8;'})),link=document.createElement('a');
  link.href=url;link.download='SABERIA-Avalia-'+label+'.csv';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
  toast(records.length+' avaliação(ões) exportada(s).');
+}
+async function printList(){
+ if(!state.data||state.busy||!listRecords().length)return;
+ const ticket=state.epoch;
+ const imgs=[$('printSaberiaLogo'),$('printInstitutionLogo')].filter(img=>!img.hidden);
+ // Wait briefly for image decoding, including the print-only images, before
+ // invoking the browser preview. A broken optional logo must not block print.
+ let timer;
+ try{
+  await Promise.race([
+   Promise.all(imgs.map(async img=>{
+    if(typeof img.decode!=='function')return;
+    try{await img.decode();}catch{if(ticket===state.epoch&&img.id==='printInstitutionLogo')img.hidden=true;}
+   })),
+   new Promise(resolve=>{timer=setTimeout(resolve,1800)})
+  ]);
+ }finally{clearTimeout(timer);}
+ if(ticket===state.epoch&&state.data&&!state.busy&&state.view==='evaluations'&&listRecords().length)window.print();
 }
 function timestampLabel(t){const seconds=t?.seconds;if(typeof seconds!=='number'||!Number.isFinite(seconds))return 'Não disponível';return new Date(seconds*1000).toLocaleString('pt-BR');}
 function showDetails(r){
@@ -262,7 +286,7 @@ $('content').onclick=async e=>{
  else if(a==='calendarDay'&&validDate(b.dataset.date)){state.agenda.selected=b.dataset.date;state.agenda.month=monthOf(b.dataset.date);renderAgenda();document.querySelector('.calendar-day.selected')?.focus();}
  else if(a==='export')downloadCSV(listRecords(),'lista-'+todayISO());
  else if(a==='exportMonth')downloadCSV(agendaRecords(state.data.records,state.agenda).filter(r=>monthOf(r.date)===state.agenda.month),'agenda-'+state.agenda.month);
- else if(a==='print'){if(listRecords().length)window.print();}
+ else if(a==='print'){await printList();}
  else{
   const r=state.data.records.find(x=>x.id===b.dataset.id);if(!r)return;
   if(a==='details')showDetails(r);if(a==='edit')showForm(r);if(a==='duplicate')showForm(r,true);
