@@ -4,7 +4,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="SABERIA HORÁRIOS — módulo institucional de organização de horários do ecossistema SABERIA EDUCACIONAL">
 <title>SABERIA HORÁRIOS | SABERIA EDUCACIONAL</title>
-<link rel="stylesheet" href="css/style.css?v=18">
+<link rel="stylesheet" href="css/style.css?v=20">
 </head>
 <body>
 <section class="auth-gate" id="authGate">
@@ -29,7 +29,7 @@
   <div class="module-tag">MÓDULO DE GESTÃO</div>
   <div class="product-name">◷ <span>SABERIA HORÁRIOS</span></div>
   <nav id="navigation" aria-label="Navegação do módulo">
-    <button class="nav-link active" data-view="dashboard">▦ <span>Painel geral</span></button>
+    <button class="nav-link active" data-view="dashboard">▦ <span>Visão geral</span></button>
     <div class="nav-group" data-group="cadastros">
       <button type="button" class="nav-group-toggle" data-nav-group="cadastros" aria-expanded="false" aria-controls="nav-cadastros"><span aria-hidden="true">♙</span><span>Cadastros</span><span class="nav-chevron" aria-hidden="true">⌄</span></button>
       <div class="nav-group-items" id="nav-cadastros" hidden>
@@ -76,7 +76,7 @@
   <a class="nav-link back-link" href="../" target="_top" data-back-saberia>← <span>Voltar ao SABERIA</span></a><div class="sidebar-bottom"><span class="status-dot"></span><span id="sidebarStatus">Dados institucionais</span></div>
 </aside>
 <main class="main-area">
-<header class="topbar"><button class="mobile-menu" id="mobileMenu" aria-label="Abrir menu">☰</button><div class="top-heading"><div class="eyebrow">SABERIA EDUCACIONAL / GESTÃO ACADÊMICA</div><h1 id="pageTitle">Painel geral</h1><small class="institution-caption" id="institutionName"></small></div><div class="top-actions"><select id="institutionSelector" class="institution-selector" aria-label="Selecionar instituição" hidden></select><span class="user-caption" id="currentUserName"></span><span class="save-state" id="saveState">● Aguardando conexão</span><button class="btn btn-light" id="backupBtn">⇩ Backup</button><button class="btn btn-light" id="logoutBtn">Sair</button></div></header>
+<header class="topbar"><button class="mobile-menu" id="mobileMenu" aria-label="Abrir menu">☰</button><div class="top-heading"><div class="eyebrow">SABERIA EDUCACIONAL / GESTÃO ACADÊMICA</div><h1 id="pageTitle">Painel geral</h1><small class="institution-caption" id="institutionName"></small></div><div class="top-actions"><select id="institutionSelector" class="institution-selector" aria-label="Selecionar instituição" hidden></select><span class="user-caption" id="currentUserName"></span><span class="save-state" id="saveState">● Aguardando conexão</span><button class="btn btn-light" id="reloadDraftBtn" hidden>Atualizar período</button><button class="btn btn-light" id="backupBtn">⇩ Backup</button><button class="btn btn-light" id="logoutBtn">Sair</button></div></header>
 <div id="periodBar" class="period-bar report-controls" hidden><label for="periodSelector">Período letivo</label><select id="periodSelector" class="field"></select><span id="periodStatus" class="muted"></span></div>
 <div class="content" id="viewRoot"></div>
 <footer> S A B E R I A &nbsp; E D U C A C I O N A L <span>·</span> SABERIA HORÁRIOS <span class="footer-right">Integrado ao Firestore</span></footer>
@@ -90,5 +90,5 @@ if(window.top===window.self){
   window.location.replace(new URL(q.get("view")==="shared"&&/^[a-f0-9]{32}$/.test(token)?"../?modulo=horarios&compartilhado="+token:q.get("view")==="personal"?"../?modulo=meu-horario":"../?modulo=horarios",window.location.href).href);
 }
 </script>
-<script type="module" src="js/app.js?v=19.3"></script>
+<script type="module" src="js/app.js?v=20"></script>
 </body></html>

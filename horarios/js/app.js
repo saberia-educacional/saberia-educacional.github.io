@@ -1,3 +1,4 @@
+import {draftVersion,auditKind,renderReports} from "./audit.js?v=20";
 import { defaults } from "./storage.js?v=10";
 import { renderView, slotRow } from "./views.js?v=12";
 import { bindSchedule } from "./schedule.js?v=10";
@@ -167,6 +168,8 @@ let busy = false;
 let loadSerial = 0;
 let officialPublication=null,publicationConnection="loading",publicationPeriod="",officialFilters={mode:"class",day:"",shift:""};
 let stopPublication=null,watchSerial=0,draftUpdatedAt=null,draftSavedAfterLoad=false;
+let loadedDraftVersion=null,draftStale=false;
+function setDraftStale(stale){draftStale=stale;const btn=document.querySelector("#reloadDraftBtn");if(btn)btn.hidden=!stale;}
 let shareOpen=false,shareMode="restricted",sharePolicy=null,shareDraft={classIds:[],showTeacherNames:true},shareConnection="loading",shareError="",shareLoadToken=0,shareQR=false,shareStamp="",shareSaving=false;
 function resetSharing(){++shareLoadToken;shareOpen=false;shareMode="restricted";sharePolicy=null;shareDraft={classIds:[],showTeacherNames:true};shareConnection="loading";shareError="";shareQR=false;shareStamp="";shareSaving=false;}
 function canManageSharing(){return canManage&&!!activePeriod&&activeInstitution?.managerUserId===currentUser?.uid&&managerScopeId===activeInstitution.id;}
@@ -238,7 +241,7 @@ function resetPublication(){
  ++watchSerial;
  if(stopPublication){stopPublication();stopPublication=null;}
  officialPublication=null;publicationConnection="loading";publicationPeriod="";
- officialFilters={mode:"class",day:"",shift:""};draftUpdatedAt=null;draftSavedAfterLoad=false;
+ officialFilters={mode:"class",day:"",shift:""};draftUpdatedAt=null;draftSavedAfterLoad=false;loadedDraftVersion=null;setDraftStale(false);resetAudit();
 }
 function watchOfficial(){
  if(!activeInstitution||(!activePeriod&&!legacyFallback))return;
@@ -291,7 +294,23 @@ function officialDraftChanged(){
 }
 let consultationFilters={mode:"class",day:"",shift:""},teacherImportPreview=null,teacherImportLoading=false,teacherImportName="",importSerial=0;
 function resetTeacherImport(){++importSerial;teacherImportPreview=null;teacherImportLoading=false;teacherImportName="";}
-function resetReports(){consultationFilters={mode:"class",day:"",shift:""};resetTeacherImport();}
+let auditOpen=false,auditStatus="idle",auditRows=[],auditToken=0,maintenanceOpen=false;
+function resetAudit(){++auditToken;auditOpen=false;auditStatus="idle";auditRows=[];maintenanceOpen=false;}
+async function auditAction(name){
+ if(!canManage||!activePeriod||!activeInstitution||busy||current!=="reports")return;
+ if(name==="toggle"&&auditOpen){++auditToken;auditOpen=false;auditRows=[];auditStatus="idle";render();return;}
+ if(!["toggle","refresh"].includes(name))return;
+ auditOpen=true;auditStatus="loading";auditRows=[];const token=++auditToken,serial=loadSerial,session=sessionSerial;
+ const valid=()=>token===auditToken&&serial===loadSerial&&session===sessionSerial&&canManage&&current==="reports";
+ render();
+ try{
+  const snap=await portal.draftActivity(activeInstitution.id,activePeriod.id);
+  if(!valid())return;
+  auditRows=snap.docs.map(x=>x.data());auditStatus="ready";
+ }catch(error){if(!valid())return;auditRows=[];auditStatus="error";console.warn("Auditoria indisponível",error);}
+ if(valid())render();
+}
+function resetReports(){resetAudit();consultationFilters={mode:"class",day:"",shift:""};resetTeacherImport();}
 
 let proposal=null,progress=null,planToken=0,planningMode="preserve",previewClass=null,planError="";
 function resetPlanning(){++planToken;proposal=null;progress=null;previewClass=null;planError="";}
@@ -417,6 +436,10 @@ async function getUserInstitutions(user) {
       try{
         const institution=await addInstitution(id);
         if(institution?.managerUserId===user.uid)managerScopeId=id;
+        else if(institution){
+          // Um escopo desatualizado não substitui a prova de vínculo comum.
+          seen.delete(id);const i=result.indexOf(institution);if(i>=0)result.splice(i,1);
+        }
       }catch(error){if(error.code!=="permission-denied")throw error;}
     }
     const membershipSnaps=await portal.memberships();
@@ -491,8 +514,25 @@ function populateInstitutionSelector() {
   select.hidden = institutions.length < 2;
   select.onchange = () => selectInstitution(select.value,null,["personal","academic","daily","requests"].includes(current)?current:null);
 }
+let stopAuthorization=null;
+function stopAccessWatch(){if(stopAuthorization){stopAuthorization();stopAuthorization=null;}}
+function invalidateInstitutionAccess(){
+ ++sessionSerial;++loadSerial;busy=false;stopAccessWatch();
+ resetRestricted();resetPlanning();resetReports();resetPublication();resetPeriodContext();
+ if(dialog.open)dialog.close();editing=null;state=defaults();root.innerHTML="";
+ userProfile=null;managerScopeId=null;institutions=[];activeInstitution=null;canEdit=false;
+ showGate("Acesso institucional atualizado","Sua conta, vínculo ou autorização mudou. Volte ao SABERIA e abra o módulo novamente para validar o acesso.");
+}
+function startAccessWatch(institution,manager){
+ stopAccessWatch();if(typeof portal.watchAuthorization!=="function")return;
+ const session=sessionSerial,id=institution.id;
+ const stop=portal.watchAuthorization(id,{role:userProfile.role,manager,membershipId:institution.membershipId,memberRole:institution.memberRole},()=>{
+  if(session===sessionSerial&&activeInstitution?.id===id)invalidateInstitutionAccess();
+ });
+ if(session===sessionSerial&&activeInstitution?.id===id)stopAuthorization=stop;else stop?.();
+}
 function resetPeriodContext(){
- resetAcademic(); setInstitutionLogo(""); canManage=false;periods=[];activePeriod=null;periodIndexReady=false;legacyPublication=null;legacyFallback=false;periodDateEdit=null;
+ stopAccessWatch();resetAcademic(); setInstitutionLogo(""); canManage=false;periods=[];activePeriod=null;periodIndexReady=false;legacyPublication=null;legacyFallback=false;periodDateEdit=null;
  resetHistory();document.querySelector("#periodBar").hidden=true;
 }
 function resetHistory(){
@@ -506,9 +546,9 @@ function allowedView(view){
  if(view==="requests")return !!activePeriod&&(canManage||personalRole()==="professor");
  if(view==="academic")return canManage&&!!activePeriod;
  if(canManage&&view==="periods")return true;
- if(canManage&&activePeriod&&view==="history")return true;
+ if(canManage&&activePeriod&&["history","reports","consultation"].includes(view))return true;
  if(view==="official")return !!activePeriod||!canManage;
- return canEdit;
+ return canEdit&&["schedule","planning","teachers","classes","subjects","spaces","settings","teacherImport"].includes(view);
 }
 function setPeriodNavigation(){
  document.body.classList.toggle("read-only",!canEdit);
@@ -524,6 +564,7 @@ function setPeriodNavigation(){
 }
 function goView(view){
  if(!allowedView(view))return;
+ if(current==="reports"&&view!=="reports")resetAudit();
  if(["personal","requests"].includes(current)&&!["personal","requests"].includes(view))stopPersonalWatch();
  if(["requests","dashboard"].includes(current)&&!["requests","dashboard"].includes(view))stopRequestWatch();
  current=view;syncNavGroups(true);
@@ -564,6 +605,7 @@ async function selectInstitution(institutionId,preferredPeriod=null,preferredVie
   setInstitutionLogo(logo,institution.name||"Instituição");
   try{portal.selectBrandInstitution?.(institutionId);}catch(error){console.warn(error);}
   activeInstitution=institution;canManage=manager;periodIndexReady=index.exists();periods=list;legacyPublication=legacy;
+  startAccessWatch(institution,manager);if(serial!==loadSerial||session!==sessionSerial)return;
   legacyFallback=!periodIndexReady&&!manager;
   if(periodIndexReady&&list.length){
    const preferred=list.find(p=>p.id===preferredPeriod)|| (manager?list.find(p=>p.status==="aberto"):null)||list[0];
@@ -595,7 +637,7 @@ async function selectPeriod(key,view=null){
   const snap=canManage?await portal.schedule(id,key):null;
   if(serial!==loadSerial||session!==sessionSerial)return;
   if(snap?.exists()){
-   state={...defaults(),...(snap.data().data||{})};draftUpdatedAt=snap.data().updatedAt||null;
+   state={...defaults(),...(snap.data().data||{})};draftUpdatedAt=snap.data().updatedAt||null;loadedDraftVersion=draftVersion(snap.data());
    for(const k of ["teachers","classes","subjects","slots","days","lessons","spaces"])if(!Array.isArray(state[k]))throw new Error("Dados acadêmicos inválidos.");
   }
   activePeriod=p;publicationPeriod=p.name;canEdit=canManage&&p.status==="aberto";
@@ -971,7 +1013,8 @@ function escapeAttr(value) { return escapeHtml(value).replace(/`/g,"&#96;"); }
 // reverte-se a interface para o último estado conhecido, sem fingir sucesso.
 async function commit(change,successMessage){
   if(!activeInstitution||!canEdit||busy)return false;
-  const institutionId=activeInstitution.id, uid=currentUser.uid, session=sessionSerial, serial=loadSerial;
+  if(draftStale||!loadedDraftVersion){setDraftStale(true);toast("Recarregue o período para editar a versão mais recente.","error");return false;}
+  const institutionId=activeInstitution.id, periodId=activePeriod.id, session=sessionSerial, serial=loadSerial,expectedVersion=loadedDraftVersion,kind=auditKind(current,successMessage);
   const before=structuredClone(state);
   resetPlanning();resetTeacherImport();
   busy=true;
@@ -983,16 +1026,17 @@ async function commit(change,successMessage){
     const payload=JSON.parse(JSON.stringify(state));
     setSaveState("● Salvando na nuvem...");
     root.querySelectorAll("button,input,select").forEach(el=>el.disabled=true);
-    await portal.saveSchedule(institutionId,payload,activePeriod.id);
+    const newVersion=await portal.saveSchedule(institutionId,payload,periodId,expectedVersion,kind);
     if(session!==sessionSerial||serial!==loadSerial)return false;
-    draftSavedAfterLoad=true;
+    loadedDraftVersion=newVersion;draftSavedAfterLoad=true;resetAudit();
     setSaveState("● Rascunho salvo no Firestore");
     if(successMessage)toast(successMessage);
     return true;
   }catch(error){
     if(session!==sessionSerial||serial!==loadSerial)return false;
     state=before;
-    setSaveState("● Erro ao salvar",true);
+    if(error?.code==="draft-changed"){setDraftStale(true);setSaveState("● Rascunho desatualizado",true);}
+    else setSaveState("● Erro ao salvar",true);
     toast("Não foi possível salvar: "+friendlyAuthError(error),"error");
     return false;
   }finally{
@@ -1013,7 +1057,7 @@ function render() {
     b.classList.toggle("active",b.dataset.view===current);
     if(b.dataset.view&&b.setAttribute){if(b.dataset.view===current)b.setAttribute("aria-current","page");else b.removeAttribute?.("aria-current");}
   });syncNavGroups();
-  root.innerHTML = current==="calendar"?renderCalendar({period:activePeriod,s:calendarBase(),connection:calendarConnection,month:calendarMonth,date:calendarDate,form:calendarForm,writable:canWriteCalendar(),manager:canManage,logo:institutionLogo,institution:activeInstitution.name,baseLabel:officialPublication?.status==="publicado"?"Grade oficial vigente — revisão "+officialPublication.revision:"Rascunho semanal (não oficial)",publicationReady:publicationConnection==="ready"&&officialPublication?.status==="publicado",error:calendarError}):current==="dashboard"?renderManagerDashboard({metrics:currentMetrics(),institution:activeInstitution.name,logo:institutionLogo,editable:canEdit,selected:managerDetail,printing:managerPrinting}):current==="requests"?renderRequests({period:activePeriod,publication:currentDatePublication(),publicationConnection,dailyConnection:dateConnection(),events:dailyEvents,link:personalLinks[0],linkConnection:personalConnection,rows:requestRows,connection:requestConnection,errorDetail:requestError,form:requestForm,filter:requestFilter,manager:canManage,writable:canReviewRequests(),teacher:!canManage&&personalRole()==="professor",focused:entryRequest,canSubmit:canSubmitRequest()}):current==="daily"?renderDaily({inst:activeInstitution.name,p:activePeriod,publication:currentDatePublication(),connection:publicationConnection==="ready"?dateConnection():publicationConnection,events:dailyEvents,date:dailyDate,mode:dailyMode,id:dailyFilter,form:dailyForm,draft:state,manager:canManage,writable:canWriteDaily(),logo:institutionLogo,history:dailyHistoryData,historyRevisions:dailyHistoryRevisions,historyId:dailyHistoryId,historyConnection:dailyHistoryConnection,historyType:dailyHistoryType}):current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),currentDatePublication(),publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage,{connection:dateConnection(),events:dailyEvents,date:dailyDate}):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
+  root.innerHTML = current==="reports"?renderReports({canEdit,maintenanceOpen,auditOpen,auditStatus,rows:auditRows,uid:currentUser?.uid}):current==="calendar"?renderCalendar({period:activePeriod,s:calendarBase(),connection:calendarConnection,month:calendarMonth,date:calendarDate,form:calendarForm,writable:canWriteCalendar(),manager:canManage,logo:institutionLogo,institution:activeInstitution.name,baseLabel:officialPublication?.status==="publicado"?"Grade oficial vigente — revisão "+officialPublication.revision:"Rascunho semanal (não oficial)",publicationReady:publicationConnection==="ready"&&officialPublication?.status==="publicado",error:calendarError}):current==="dashboard"?renderManagerDashboard({metrics:currentMetrics(),institution:activeInstitution.name,logo:institutionLogo,editable:canEdit,selected:managerDetail,printing:managerPrinting}):current==="requests"?renderRequests({period:activePeriod,publication:currentDatePublication(),publicationConnection,dailyConnection:dateConnection(),events:dailyEvents,link:personalLinks[0],linkConnection:personalConnection,rows:requestRows,connection:requestConnection,errorDetail:requestError,form:requestForm,filter:requestFilter,manager:canManage,writable:canReviewRequests(),teacher:!canManage&&personalRole()==="professor",focused:entryRequest,canSubmit:canSubmitRequest()}):current==="daily"?renderDaily({inst:activeInstitution.name,p:activePeriod,publication:currentDatePublication(),connection:publicationConnection==="ready"?dateConnection():publicationConnection,events:dailyEvents,date:dailyDate,mode:dailyMode,id:dailyFilter,form:dailyForm,draft:state,manager:canManage,writable:canWriteDaily(),logo:institutionLogo,history:dailyHistoryData,historyRevisions:dailyHistoryRevisions,historyId:dailyHistoryId,historyConnection:dailyHistoryConnection,historyType:dailyHistoryType}):current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),currentDatePublication(),publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage,{connection:dateConnection(),events:dailyEvents,date:dailyDate}):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
     (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):
     current==="consultation"?renderConsultation(state,activeInstitution.name+" — "+(activePeriod?.name||"")+" — RASCUNHO (não oficial)",consultationFilters,false,institutionLogo):
     current==="spaces"?renderSpaces(state,canEdit):
@@ -1061,6 +1105,8 @@ root.addEventListener("click",e=>{
   if(b.dataset.share){shareAction(b.dataset.share);return;}
   if(b.dataset.calendar){calendarAction(b.dataset.calendar,b.dataset.id);return;}
   if(b.dataset.manager||b.dataset.managerDetail){managerAction(b.dataset.managerDetail||b.dataset.manager);return;}
+  if(b.dataset.audit){auditAction(b.dataset.audit);return;}
+  if(b.dataset.maintenance&&current==="reports"&&canEdit){maintenanceOpen=!maintenanceOpen;render();return;}
   if(b.dataset.view){goView(b.dataset.view);return;}
   if(b.dataset.request){requestAction(b.dataset.request,b.dataset.id);return;}
   if(b.dataset.daily){dailyAction(b.dataset.daily,b.dataset.id);return;}
@@ -1069,7 +1115,13 @@ root.addEventListener("click",e=>{
   if(b.dataset.pub){publicationAction(b.dataset.pub);return;}
   if(b.dataset.period){periodAction(b.dataset.period,b.dataset.id);return;}
   if(current==="history"&&canManage&&historyConnection==="ready"&&historyRows.length&&b.dataset.report==="print"){window.print();return;}
-  if(!canEdit){if(current==="official"&&b.dataset.report==="print"&&publicationConnection==="ready"&&officialPublication?.status==="publicado")window.print();return;}
+  if(!canEdit){
+    if(current==="official"&&b.dataset.report==="print"&&publicationConnection==="ready"&&officialPublication?.status==="publicado")window.print();
+    else if(canManage&&current==="reports"&&["export","csv"].includes(b.dataset.action))action(b.dataset.action);
+    else if(canManage&&current==="consultation"&&b.dataset.report==="print")window.print();
+    else if(canManage&&current==="consultation"&&b.dataset.report==="csv")download("saberia-carga-docente.csv",reportCSV(state),"text/csv;charset=utf-8");
+    return;
+  }
   if(b.dataset.space)spaceAction(b.dataset.space,b.dataset.id);
   else if(b.dataset.report){if(b.dataset.report==="print")window.print();else if(b.dataset.report==="csv")download("saberia-carga-docente.csv",reportCSV(state),"text/csv;charset=utf-8");}
   else if(b.dataset.importTeacher)teacherImportAction(b.dataset.importTeacher);
@@ -1096,6 +1148,7 @@ async function publicationAction(name){
  if(!canEdit||!activePeriod||publicationConnection!=="ready"||!["publish","withdraw"].includes(name))return;
  const period=activePeriod.name,rev=officialPublication?.revision||0;
  if(name==="publish"){
+  if(draftStale)return toast("Recarregue o período antes de publicar.","error");
   if(calendarConnection!=="ready")return toast("Aguarde a confirmação do calendário acadêmico antes de publicar.","error");
   const days=state.days.map(dayKey);
   const invalid=Object.entries(calendarExceptions).find(([date,e])=>inCalendarPeriod(activePeriod,date)&&e.kind==="letivo"&&!days.includes(e.referenceDay));
@@ -1364,7 +1417,8 @@ async function teacherImportAction(name){
   }
 }
 async function action(name){
-  if(!activeInstitution||busy||!canEdit)return;
+  if(!activeInstitution||busy||(!canEdit&&!(canManage&&activePeriod&&current==="reports"&&["export","csv"].includes(name))))return;
+  if(["export","csv"].includes(name)&&draftStale)return toast("Recarregue o período antes de exportar.","error");
   if(name==="print"){if(current==="reports"){consultationFilters.mode="class";consultationFilters.classId=state.selectedClassId;current="consultation";render();}else window.print();}
   if(name==="export")download("saberia-horarios-backup.json",JSON.stringify({institutionId:activeInstitution.id,institutionName:activeInstitution.name,periodId:activePeriod?.id,periodName:activePeriod?.name,data:state},null,2),"application/json");
   if(name==="csv"){
@@ -1496,11 +1550,21 @@ async function importBackup(){
   try{
     const parsed=JSON.parse(await file.text());
     if(serial!==loadSerial||session!==sessionSerial||activeInstitution?.id!==institutionId)return;
+    if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error("Formato de backup inválido.");
     if(parsed.institutionId && parsed.institutionId !== activeInstitution.id) throw new Error("Este backup pertence a outra instituição. Selecione a instituição correta antes de restaurá-lo.");
     if(parsed.periodId && parsed.periodId!==activePeriod?.id)throw new Error("Este backup corresponde a outro período letivo.");
     const incoming=parsed.data||parsed;
     for(const key of ["teachers","classes","subjects","slots","days","lessons"])if(!Array.isArray(incoming[key]))throw new Error(`O backup não contém a lista ${key}.`);
     if("spaces" in incoming&&!Array.isArray(incoming.spaces))throw Error("Lista de espaços inválida no backup.");
+    if(incoming.curriculum!=null&&!Array.isArray(incoming.curriculum))throw Error("Distribuição curricular inválida no backup.");
+    for(const k of ["teachers","classes","subjects","lessons","spaces"]){
+      const values=incoming[k]||[];if(values.some(x=>!x||typeof x!=="object"||typeof x.id!=="string"||!x.id)||new Set(values.map(x=>x.id)).size!==values.length)throw Error("Registros inválidos ou duplicados em "+k+".");
+    }
+    if(incoming.days.some(x=>typeof x!=="string"||!x.trim())||incoming.slots.some(x=>!x||typeof x!=="object"))throw Error("Calendário inválido no backup.");
+    for(const l of incoming.lessons){
+      if(!Number.isInteger(l.day)||!Number.isInteger(l.slot)||!incoming.days[l.day]||!incoming.slots[l.slot]||incoming.slots[l.slot].break||
+       !incoming.teachers.some(t=>t.id===l.teacherId)||!incoming.classes.some(c=>c.id===l.classId)||!incoming.subjects.some(q=>q.id===l.subjectId))throw Error("O backup contém aulas sem cadastro ou período letivo válido.");
+    }
     validateCalendar(incoming.days,incoming.slots);
     if(!confirm("Substituir todos os dados do período letivo selecionado pelo backup? A publicação oficial e o histórico não serão alterados."))return;
     await commit(()=>{state={...defaults(),...incoming}},"Backup restaurado e sincronizado.");
@@ -1514,6 +1578,9 @@ document.querySelector("#navigation").addEventListener("click",e=>{
 });
 document.querySelector("#mobileMenu").onclick=()=>document.querySelector("#sidebar").classList.toggle("open");
 document.querySelector("#backupBtn").onclick=()=>action("export");
+document.querySelector("#reloadDraftBtn").onclick=()=>{
+ if(!busy&&activeInstitution&&activePeriod&&canManage&&confirm("Recarregar o período com os dados mais recentes do servidor? Alterações não salvas serão descartadas."))selectPeriod(activePeriod.id,current);
+};
 dialog.querySelectorAll("[data-close-dialog]").forEach(b=>b.onclick=()=>{if(!busy)dialog.close()});
 dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault()});
 dialog.addEventListener("close",()=>{editing=null});

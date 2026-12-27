@@ -223,3 +223,11 @@ button:disabled{cursor:not-allowed;opacity:.55;transform:none!important}.form-er
 @media(max-width:650px){.shared-header{padding:12px}.shared-header>img{width:105px}.shared-header>span{font-size:12px}.shared-header .btn{font-size:11px}.shared-content{padding:16px 10px}.shared-sheet{padding:9px}.shared-grid .schedule-grid{min-width:600px}.shared-tools{align-items:flex-start}.shared-tools .manager-actions{width:100%}}
 @page sharedReport{size:A4 landscape;margin:10mm}
 @media print{.shared-header,.shared-footer,.shared-tools{display:none!important}.shared-content{max-width:none;padding:0}.shared-sheet{page:sharedReport;border:0;border-radius:0;padding:0}.shared-grid{overflow:visible}.shared-grid .schedule-grid{min-width:0;width:100%}.shared-heading{display:flex!important}.shared-note{font-size:9pt}.shared-grid tr{break-inside:avoid}}
+
+/* V20: opções administrativas sob demanda, sem ampliar a navegação. */
+.v20-secondary{margin-top:16px}.v20-secondary .panel-head{align-items:center;gap:12px;flex-wrap:wrap}
+.v20-secondary .toolbar{flex-wrap:wrap;margin-top:12px}
+.v20-audit-table{overflow-x:auto;margin-top:12px}.v20-audit-table .data-table{min-width:540px}
+.v20-audit-table td:last-child{overflow-wrap:anywhere}
+#reloadDraftBtn[hidden]{display:none!important}
+.nav-link:focus-visible,.nav-group-toggle:focus-visible,.btn:focus-visible{outline:2px solid #5d8bd6;outline-offset:2px}
