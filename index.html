@@ -285,8 +285,9 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebas
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
-import {prepareDailyEvent} from "./horarios/js/daily.js?v=15";
-import {prepareRequest,approvedRequestEvent,requestNotice,dailyNotices,mergeNotices} from "./horarios/js/requests.js?v=15";
+import {prepareDailyEvent,activeEvents} from "./horarios/js/daily.js?v=17";
+import {validCalendarDate,normalizeCalendarInput,calendarMap,withCalendar,calendarChangeConflict} from "./horarios/js/calendar.js?v=17";
+import {prepareRequest,approvedRequestEvent,requestNotice,dailyNotices,mergeNotices} from "./horarios/js/requests.js?v=17";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC-G_nI4NRieh7jYUfAsjVmu5Ls9Gl7olQ",
@@ -466,6 +467,7 @@ let horariosPublicationUnsubscribe=null;
 let horariosPersonalUnsubscribe=null;
 let horariosDailyUnsubscribe=null;
 let horariosRequestUnsubscribe=null;
+let horariosCalendarUnsubscribe=null;
 
 function clearHorariosIntent(){
  pendingHorarios=false;pendingHorariosView='';
@@ -473,6 +475,7 @@ function clearHorariosIntent(){
  if(['horarios','meu-horario'].includes(url.searchParams.get('modulo'))){url.searchParams.delete('modulo');history.replaceState(null,'',url);}
 }
 function closeHorarios(){
+ if(horariosCalendarUnsubscribe){horariosCalendarUnsubscribe();horariosCalendarUnsubscribe=null;}
  if(horariosRequestUnsubscribe){horariosRequestUnsubscribe();horariosRequestUnsubscribe=null;}
  if(horariosDailyUnsubscribe){horariosDailyUnsubscribe();horariosDailyUnsubscribe=null;}
  if(horariosPersonalUnsubscribe){horariosPersonalUnsubscribe();horariosPersonalUnsubscribe=null;}
@@ -490,7 +493,7 @@ function openHorarios(view=pendingHorariosView,context=null){
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- const params=new URLSearchParams({integrado:'16'});if(requested)params.set('view',requested);
+ const params=new URLSearchParams({integrado:'17'});if(requested)params.set('view',requested);
  if(context){for(const k of ['institution','period','day','request','student'])if(context[k])params.set(k,String(context[k]));}
  frame.src='./horarios/?'+params.toString();host.appendChild(frame);document.body.appendChild(host);
  return true;
@@ -528,6 +531,15 @@ function academicCollection(id,key){return collection(db,'institution_schedule_p
 function academicRef(id,key,userId){return doc(db,'institution_schedule_periods',id,'periods',key,'academic_links',userId);}
 function guardianCollection(id,key,guardianUid){return collection(db,'institution_schedule_periods',id,'periods',key,'guardian_links',guardianUid,'students');}
 function guardianRef(id,key,guardianUid,studentUid){return doc(db,'institution_schedule_periods',id,'periods',key,'guardian_links',guardianUid,'students',studentUid);}
+function calendarCollection(id,key){return collection(db,'institution_schedule_periods',id,'periods',key,'calendar_dates');}
+function calendarDateRef(id,key,date){return doc(db,'institution_schedule_periods',id,'periods',key,'calendar_dates',date);}
+async function calendarDatesFor(tx,id,key,dates){
+ const rows=[];
+ for(const date of [...new Set(dates)].filter(validCalendarDate)){
+  const snap=await tx.get(calendarDateRef(id,key,date));if(snap.exists())rows.push({...snap.data(),date});
+ }
+ return calendarMap(rows);
+}
 function dailyRef(id,key,rev){return doc(db,'institution_schedule_periods',id,'periods',key,'daily_changes',rev);}
 function dailyAuditRef(id,key,rev,eventId){return doc(db,'institution_schedule_periods',id,'periods',key,'daily_changes',rev,'audit',eventId);}
 function dailyAuditCollection(id,key,rev){return collection(db,'institution_schedule_periods',id,'periods',key,'daily_changes',rev,'audit');}
@@ -734,6 +746,39 @@ window.getSaberiaHorariosSession=function(requester){
    }else onData([]);
    return stop;
   },
+  watchCalendar(id,key,onData,onError){
+   assertSession();if(horariosCalendarUnsubscribe)horariosCalendarUnsubscribe();
+   let closed=false;
+   const unsub=onSnapshot(calendarCollection(id,key),{includeMetadataChanges:true},snap=>{
+    if(closed)return;
+    try{assertSession();if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){onData(null);return;}
+     onData(calendarMap(snap.docs.map(d=>({...d.data(),date:d.id}))));
+    }catch(error){if(!closed)onError(error);}
+   },error=>{if(!closed)onError(error);});
+   const stop=()=>{closed=true;unsub();if(horariosCalendarUnsubscribe===stop)horariosCalendarUnsubscribe=null;};
+   horariosCalendarUnsubscribe=stop;return stop;
+  },
+  async saveCalendarDate(id,key,date,input){
+   assertSession();if(!validCalendarDate(date))throw new Error('Data inválida.');
+   return runTransaction(db,async tx=>{
+    assertSession();
+    const p=await tx.get(periodRef(id,key)),m=p.exists()?p.data():null;
+    if(!m||m.status!=='aberto')throw new Error('Somente períodos abertos permitem editar o calendário.');
+    const ref=calendarDateRef(id,key,date),before=await tx.get(ref);
+    const published=m.publicationStatus==='publicado'&&!!m.revisionId;
+    // Leitura do diário vigente serializa o calendário com as alterações por data.
+    if(published){
+     const ledger=await tx.get(dailyRef(id,key,m.revisionId));
+     if(calendarChangeConflict(activeEvents(ledger.exists()?ledger.data().events:[]),date))
+      throw new Error('Há alterações pontuais ativas nesta data. Revogue-as antes de editar o calendário.');
+    }
+    if(input===null){if(before.exists())tx.delete(ref);return;}
+    const base=await tx.get(published?revisionRef(id,key,m.revisionId):draftsRef(id,key));
+    if(!base.exists())throw new Error('Grade semanal indisponível.');
+    const record=normalizeCalendarInput(m,date,input,base.data().data.days);
+    tx.set(ref,{...record,updatedAt:serverTimestamp()});
+   });
+  },
   watchDaily(id,key,rev,onData,onError){
    assertSession();
    if(horariosDailyUnsubscribe)horariosDailyUnsubscribe();
@@ -766,7 +811,9 @@ window.getSaberiaHorariosSession=function(requester){
     const revision=await tx.get(revisionRef(id,key,expectedRev)),draft=await tx.get(draftsRef(id,key)),ledger=await tx.get(dailyRef(id,key,expectedRev));
     if(!revision.exists()||!draft.exists())throw new Error('Publicação ou cadastros indisponíveis.');
     const events=ledger.exists()?ledger.data().events:[];
-    const event=prepareDailyEvent(revision.data().data,draft.data().data,m,events,input,eventId);
+    const reversal=input?.type==='revogar'?activeEvents(events).find(e=>e.id===input.ref):null;
+    const dates=await calendarDatesFor(tx,id,key,[reversal?.sourceDate||input?.sourceDate,reversal?.targetDate||input?.targetDate]);
+    const event=prepareDailyEvent(withCalendar(revision.data().data,dates),draft.data().data,m,events,input,eventId);
     tx.set(dailyRef(id,key,expectedRev),{events:[...events,event]});
     tx.set(dailyAuditRef(id,key,expectedRev,eventId),{actorUid:uid,actorName:String(currentProfile?.name||auth.currentUser?.email||uid).slice(0,140),createdAt:serverTimestamp()});
     return event;
@@ -794,7 +841,8 @@ window.getSaberiaHorariosSession=function(requester){
     if(!rev.exists()||!assignment.exists())throw new Error('Sua associação docente ou a publicação não está disponível.');
     const link=assignment.data(),s=rev.data().data,events=journal.exists()?journal.data().events:[];
     if(link.userId!==uid||link.kind!=='professor')throw new Error('Somente seu vínculo acadêmico docente pode solicitar alterações.');
-    const {proposal,sourceIndex}=prepareRequest(s,m,events,link,input,requestId);
+    const dates=await calendarDatesFor(tx,id,key,[input?.sourceDate,input?.targetDate]);
+    const {proposal,sourceIndex}=prepareRequest(withCalendar(s,dates),m,events,link,input,requestId);
     const record={institutionId:id,periodId:key,revisionId:expectedRev,requesterUid:uid,membershipId:link.membershipId,requesterName:link.memberName,teacherId:link.targetId,sourceIndex,proposal,status:'pendente',createdAt:serverTimestamp(),decisionAt:null,decidedBy:'',decisionReason:'',approvedEventId:''};
     tx.set(scheduleRequestRef(requestId),record);return requestId;
    });
@@ -827,7 +875,8 @@ window.getSaberiaHorariosSession=function(requester){
      const link=assignment.data(),a=member.data();
      if(link.userId!==r.requesterUid||a.userId!==r.requesterUid||a.institutionId!==id||a.memberRole!=='professor'||a.status!=='ativo')throw new Error('O vínculo institucional do professor está inativo.');
      const events=ledger.exists()?ledger.data().events:[];
-     const event=approvedRequestEvent(revision.data().data,draft.data().data,m,events,r,link);
+     const dates=await calendarDatesFor(tx,id,key,[r.proposal.sourceDate,r.proposal.targetDate]);
+     const event=approvedRequestEvent(withCalendar(revision.data().data,dates),draft.data().data,m,events,r,link);
      eventId=event.id;
      tx.set(dailyRef(id,key,r.revisionId),{events:[...events,event]});
      tx.set(dailyAuditRef(id,key,r.revisionId,eventId),{actorUid:uid,actorName:String(currentProfile?.name||auth.currentUser?.email||uid).slice(0,140),createdAt:serverTimestamp()});
