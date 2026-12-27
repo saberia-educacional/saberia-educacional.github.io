@@ -1,4 +1,38 @@
-export const MAX_TARGETS=10;
+export const MAX_TARGETS=15;
+// Compact target rows reduce rule expressions while preserving all seven fields.
+// V1/V1.1 rows (maps) remain readable. New/edited rows use this canonical string.
+const TARGET_SEPARATOR='␟';
+const TARGET_FIELDS=['classId','subjectId','teacherId','className','subjectName','teacherName'];
+const TARGET_PATTERN=/^[^␟]{1,200}(␟[^␟]{1,200}){5}␟(-1|0|[1-9][0-9]{0,8})$/u;
+export function encodeTarget(target){
+ const values=TARGET_FIELDS.map(k=>target?.[k]);
+ if(values.some(v=>typeof v!=='string'||!v.length||[...v].length>200||v.includes(TARGET_SEPARATOR))
+   ||!Number.isInteger(target?.index)||target.index< -1||target.index>999999999)
+  throw Error('Um vínculo acadêmico contém dados inválidos. Confira os cadastros em Horários.');
+ const result=[...values,String(target.index)].join(TARGET_SEPARATOR);
+ if(!TARGET_PATTERN.test(result))throw Error('Formato de vínculo acadêmico inválido.');
+ return result;
+}
+export function decodeTarget(value){
+ if(value&&typeof value==='object'&&!Array.isArray(value)){
+  // Legacy maps were validated under V1/V1.1; copy only supported fields.
+  const t=Object.fromEntries(TARGET_FIELDS.map(k=>[k,value[k]]));
+  t.index=value.index;
+  if(TARGET_FIELDS.some(k=>typeof t[k]!=='string')||!Number.isInteger(t.index))throw Error('Um vínculo de avaliação anterior tem formato inválido.');
+  return t;
+ }
+ if(typeof value!=='string'||!TARGET_PATTERN.test(value))throw Error('Um vínculo de avaliação salvo tem formato inválido.');
+ const parts=value.split(TARGET_SEPARATOR);
+ return {...Object.fromEntries(TARGET_FIELDS.map((k,i)=>[k,parts[i]])),index:Number(parts[6])};
+}
+export function encodeTargets(targets){
+ if(!Array.isArray(targets)||!targets.length||targets.length>MAX_TARGETS)throw Error('Selecione de 1 a '+MAX_TARGETS+' combinações.');
+ return targets.map(encodeTarget);
+}
+export function decodeTargets(targets){
+ if(!Array.isArray(targets)||!targets.length||targets.length>MAX_TARGETS)throw Error('Uma avaliação possui vínculos em formato inválido.');
+ return targets.map(decodeTarget);
+}
 export const TYPES=['Diagnóstica','Formativa','Somativa','Bimestral','Simulado','Recuperação','Institucional'];
 export const STATUSES={rascunho:'Rascunho',planejada:'Planejada',aplicada:'Aplicada'};
 export const SCOPES={docente:'Docente',institucional:'Institucional',rede:'Rede de ensino'};
@@ -34,7 +68,8 @@ export function normalize(input,catalog,scope){
  if(!requested.length||requested.length>MAX_TARGETS)throw Error('Selecione de 1 a '+MAX_TARGETS+' combinações de turma, disciplina e responsável.');
  const targets=requested.map(k=>catalog.targets.find(t=>keyOf(t)===k));
  if(targets.some(t=>!t))throw Error('Os vínculos acadêmicos mudaram. Atualize e selecione novamente.');
- if(targets.some(t=>['classId','subjectId','teacherId','className','subjectName','teacherName'].some(k=>typeof t[k]!=='string'||!t[k]||t[k].length>200)))throw Error('Um cadastro acadêmico tem identificação inválida ou muito extensa.');
+ // Valida todos os dados antes de iniciar a gravação, sem descartar combinações.
+ encodeTargets(targets);
  const year=Number(input.year),score=Number(input.score),date=String(input.date||'');
  if(!Number.isInteger(year)||year<1900||year>2200)throw Error('Informe um ano letivo válido (1900 a 2200).');
  if(!String(input.score??'').trim()||!Number.isFinite(score)||score<=0||score>10000)throw Error('A pontuação deve ser maior que zero e até 10.000.');

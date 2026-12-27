@@ -1,4 +1,4 @@
-import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf,filterRecords} from './model.js?v=1.1';
+import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf,filterRecords} from './model.js?v=1.2';
 const $=id=>document.getElementById(id);
 const bridge=window.parent!==window?window.parent.getSaberiaAvaliaSession?.(window):null;
 const editor=$('editor'),details=$('details'),form=$('evaluationForm');
@@ -118,7 +118,7 @@ function showForm(r=null,duplicate=false){
  if(duplicate){el.title.value=(r.title.slice(0,150)+' (cópia)').slice(0,160);el.status.value='rascunho';el.date.value='';}
  el.periodId.value=ps.some(p=>p.id===r?.periodId)?r.periodId:ps.length===1?ps[0].id:'';
  if(!r&&el.periodId.value){const p=ps.find(x=>x.id===el.periodId.value);if(p?.startDate)el.year.value=p.startDate.slice(0,4);}
- $('formError').hidden=true;$('targetSearch').value='';$('save').disabled=true;
+ $('formError').hidden=true;$('saveFeedback').hidden=true;$('saveFeedback').textContent='';$('targetSearch').value='';$('save').disabled=true;
  editor.showModal();loadTargets(true);
 }
 async function loadTargets(preserve=false){
@@ -154,14 +154,38 @@ form.elements.periodId.onchange=()=>{const p=state.data.periods.find(x=>x.id===f
 form.onsubmit=async e=>{
  e.preventDefault();if(saving||!catalog||!state.data||!selected.size)return;
  const ticket=state.epoch,id=state.data.context.id;
+ const count=selected.size;
+ const feedback=$('saveFeedback');
  saving=true;$('save').disabled=true;$('save').textContent='Salvando…';$('formError').hidden=true;
  const input=Object.fromEntries(new FormData(form));input.targetKeys=[...selected];
  for(const x of form.querySelectorAll('input,select,textarea,button'))x.disabled=true;
+ let phase='AV-01',timer=null;
+ const labels={'AV-01':'Conferindo acesso institucional','AV-02':'Conferindo os vínculos acadêmicos','AV-03':'Enviando a nova avaliação ao Firestore','AV-04':'Enviando a edição ao Firestore','OK':'Gravação confirmada pelo servidor'};
+ const signal=p=>{
+  if(ticket!==state.epoch||!editor.open)return;phase=p;
+  clearTimeout(timer);feedback.hidden=false;feedback.style.color='';
+  feedback.textContent=(labels[p]||'Aguardando confirmação')+' · '+count+' combinação(ões)'+(p==='OK'?'.':'…');
+  if(p!=='OK')timer=setTimeout(()=>{
+   if(ticket!==state.epoch||!editor.open||!saving||phase!==p)return;
+   feedback.textContent=(labels[p]||'Gravando')+' ('+p+') · '+count+' combinação(ões). Ainda aguardando resposta do servidor. Não envie novamente. Se precisar atualizar a página, confira a listagem antes de repetir.';
+  },12000);
+ };
+ signal('AV-01');
  try{
-  await bridge.save(id,input,editing);if(ticket!==state.epoch)return;
+  await bridge.save(id,input,editing,signal);if(ticket!==state.epoch)return;
   editor.close();toast(editing?'Avaliação atualizada.':'Avaliação cadastrada.');state.filters={search:'',status:'',scope:'',year:'',archived:false};setView('evaluations');await load(id);
- }catch(e){if(ticket===state.epoch){$('formError').hidden=false;$('formError').textContent=errorText(e);}}
- finally{saving=false;$('save').textContent='Salvar avaliação';for(const x of form.querySelectorAll('input,select,textarea,button'))x.disabled=false;$('save').disabled=!selected.size;}
+ }catch(e){
+  if(ticket===state.epoch){
+   const message=errorText(e);
+   $('formError').hidden=false;$('formError').textContent=message;
+   feedback.hidden=false;feedback.style.color='#a83b4a';feedback.textContent=message;
+  }
+ }
+ finally{
+  clearTimeout(timer);saving=false;$('save').textContent='Salvar avaliação';
+  for(const x of form.querySelectorAll('input,select,textarea,button'))x.disabled=false;
+  $('save').disabled=!selected.size;
+ }
 };
 editor.addEventListener('cancel',e=>{if(saving)e.preventDefault();});
 form.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{if(!saving)editor.close();});

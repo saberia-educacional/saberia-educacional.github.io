@@ -1,4 +1,4 @@
-import {buildTargets,normalize} from './model.js?v=1.1';
+import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=1.2';
 export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
  const {doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,serverTimestamp,runTransaction,onSnapshot}=sdk;
  let frame=null,uid=null,stopWatch=null;
@@ -15,7 +15,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
-  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=1.1';host.append(frame);document.body.append(host);return true;
+  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=1.2';host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
@@ -79,7 +79,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    try{return await operation();}
    catch(error){
     if(error?.code!=='permission-denied'&&error?.code!=='unauthenticated')throw error;
-    console.warn('Avalia+ V1.1: operação recusada',{phase,code:error.code,...meta});
+    console.warn('Avalia+ V1.2: operação recusada',{phase,code:error.code,...meta});
     const e=new Error('O servidor recusou a operação.');
     e.code=error.code;e.avaliaPhase=phase;e.avaliaTargets=meta.targets;
     throw e;
@@ -107,30 +107,36 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
     const q=c.mode==='teacher'?query(evals(i),where('scope','==','docente'),where('createdBy','==',capturedUid)):evals(i);
     const pq=c.mode==='teacher'?query(periods(i),where('publicationStatus','==','publicado')):periods(i);
     const [records,ps,branding]=await Promise.all([list(q),list(pq),get(doc(db,'institution_branding',i)).catch(()=>null)]);
-    assert();return {context:c,records,periods:ps.map(p=>({id:p.id,name:p.name,status:p.status,startDate:p.startDate})),logo:branding?.logoDataUrl||''};
+    assert();return {context:c,records:records.map(r=>({...r,targets:decodeTargets(r.targets)})),periods:ps.map(p=>({id:p.id,name:p.name,status:p.status,startDate:p.startDate})),logo:branding?.logoDataUrl||''};
    },
    catalog:(i,p)=>loadCatalog(i,p),
-   async save(i,input,existing){
+   async save(i,input,existing,onPhase=()=>{}){
+    const signal=p=>{try{onPhase(p);}catch(e){console.warn('Avalia+ sinal de progresso indisponível');}};
+    signal('AV-01');
     const c=await savePhase('AV-01',()=>context(i));
+    signal('AV-02');
     const catalog=await savePhase('AV-02',()=>loadCatalog(i,input.periodId,c));
     const scope=c.mode==='teacher'?'docente':'institucional';
-    const normalized=normalize(input,catalog,existing?.scope||scope);
+    const validated=normalize(input,catalog,existing?.scope||scope);
+    const normalized={...validated,targets:encodeTargets(validated.targets)};
     // Criação é uma única gravação atômica; transações continuam obrigatórias
     // na edição e no arquivamento, para detectar alterações concorrentes.
     if(!existing){
      assert();const ref=doc(evals(i)),stamp=serverTimestamp();
      const payload={...normalized,institutionId:i,createdBy:capturedUid,createdAt:stamp,
       updatedBy:capturedUid,updatedAt:stamp,version:1,archived:false};
+     signal('AV-03');
      await savePhase('AV-03',()=>setDoc(ref,payload),{scope,targets:normalized.targets.length});
     }else{
      const ref=record(i,existing.id);
+     signal('AV-04');
      await savePhase('AV-04',()=>runTransaction(db,async tx=>{
       assert();const old=await tx.get(ref),d=old.data();
       if(!old.exists()||d.version!==existing.version||d.archived)throw Error('Registro atualizado em outra sessão ou arquivado. Atualize a lista.');
       tx.update(ref,{...normalized,scope:d.scope,networkId:d.networkId,updatedBy:capturedUid,updatedAt:serverTimestamp(),version:d.version+1});
      }),{scope:normalized.scope,targets:normalized.targets.length});
     }
-    assert();
+    assert();signal('OK');
    },
    async archive(i,r,archived){
     await context(i);
