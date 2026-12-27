@@ -1,5 +1,5 @@
 // V15: solicitação docente e notificações derivadas de dados autorizados.
-import {prepareDailyEvent,dayFor,formatDate,TYPES,activeEvents,eventInfo,relevantEvent} from "./daily.js?v=15";
+import {prepareDailyEvent,dayFor,formatDate,TYPES,activeEvents,eventInfo,relevantEvent} from "./daily.js?v=17";
 export const REQUEST_TYPES=["substituir","cancelar","remanejar","repor"];
 export const STATUS={pendente:"Pendente",aprovada:"Aprovada",recusada:"Recusada",retirada:"Retirada pelo professor"};
 export function prepareRequest(s,period,events,link,input,id){

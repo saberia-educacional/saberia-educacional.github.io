@@ -1,9 +1,9 @@
 // V14: motor de ocorrências por data. Não grava a grade semanal.
 import {dayKey,available,eligible,spaceRule,spaceSuitable,spacesOf,slotShift,shiftName} from "./planner.js?v=10";
 import {slotsOverlap} from "./validation.js?v=10";
+import {calendarDayIndex} from "./calendar.js?v=17";
 export const DAILY_LIMIT=500;
 export const TYPES={substituir:"Substituição",cancelar:"Cancelamento",remanejar:"Remanejamento",repor:"Reposição",revogar:"Revogação"};
-const WEEK=["domingo","segunda","terca","quarta","quinta","sexta","sabado"];
 const LIMIT_ID=120;
 export function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
 export function validDate(value){
@@ -11,11 +11,7 @@ export function validDate(value){
  const d=new Date(value+"T12:00:00Z");return !Number.isNaN(d.valueOf())&&d.toISOString().slice(0,10)===value;
 }
 export const formatDate=d=>validDate(d)?d.split("-").reverse().join("/"):String(d||"");
-export function dayFor(s,date){
- if(!validDate(date))return -1;
- const key=WEEK[new Date(date+"T12:00:00Z").getUTCDay()];
- return s.days.findIndex(d=>dayKey(d)===key);
-}
+export function dayFor(s,date){return calendarDayIndex(s,date);}
 export function dateAllowed(period,date){return validDate(date)&&(!period?.startDate||date>=period.startDate)&&(!period?.endDate||date<=period.endDate);}
 export function dateDefault(period){const now=localDate();return period?.startDate&&now<period.startDate?period.startDate:period?.endDate&&now>period.endDate?period.endDate:now;}
 const sourceKey=(date,id)=>JSON.stringify([date,id]);
@@ -35,13 +31,13 @@ export function effectiveSchedule(s,events,date){
  const list=s.lessons.filter(l=>l.day===day&&!suppressed.has(l.id)).map(l=>({...l,occurrenceId:l.id,date,change:"",teacherName:named(s.teachers,l.teacherId),spaceName:named(s.spaces,l.spaceId)}));
  for(const e of active){
   if(e.type==="cancelar"||e.targetDate!==date)continue;
-  const original=base(s,e.sourceDate,e.sourceLessonId);if(!original)continue;
+  const original=s.lessons.find(l=>l.id===e.sourceLessonId);if(!original)continue;
   list.push({...original,id:e.id,occurrenceId:e.id,date,day,slot:e.slot,teacherId:e.teacherId,teacherName:e.teacherName,spaceId:e.spaceId||null,spaceName:e.spaceName,change:e.type,eventId:e.id});
  }
  return list.sort((a,b)=>a.slot-b.slot||String(a.classId).localeCompare(String(b.classId)));
 }
 export function eventInfo(s,e){
- const l=base(s,e.sourceDate,e.sourceLessonId);
+ const l=s.lessons.find(l=>l.id===e.sourceLessonId);
  if(!l)return null;
  return {lesson:l,className:named(s.classes,l.classId),subjectName:named(s.subjects,l.subjectId),originalTeacher:named(s.teachers,l.teacherId),originalSpace:named(s.spaces,l.spaceId),originalSlot:s.slots[l.slot],targetSlot:s.slots[e.slot]};
 }
@@ -53,7 +49,7 @@ export function relevantEvent(s,e,mode,id){
 export function dateEvents(s,events,date,mode,id){
  return activeEvents(events).filter(e=>(e.sourceDate===date||e.targetDate===date)&&relevantEvent(s,e,mode,id));
 }
-function checkDate(s,p,date){if(!dateAllowed(p,date))throw Error("Informe uma data válida dentro do período letivo.");if(dayFor(s,date)<0)throw Error("A data não corresponde a um dia letivo da grade oficial.");}
+function checkDate(s,p,date){if(!dateAllowed(p,date))throw Error("Informe uma data válida dentro do período letivo.");if(dayFor(s,date)<0)throw Error(s.calendarExceptions?.[date]?"Data indisponível no calendário acadêmico: "+s.calendarExceptions[date].label+".":"A data não corresponde a um dia letivo da grade oficial.");}
 function assertFree(s,events,date,lesson){
  const time=s.slots[lesson.slot];if(!time||time.break)throw Error("Selecione um período de aula válido.");
  for(const other of effectiveSchedule(s,events,date)){

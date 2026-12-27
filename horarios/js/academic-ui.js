@@ -1,4 +1,4 @@
-import {renderPersonalDaily} from "./daily-ui.js?v=14";
+import {renderPersonalDaily} from "./daily-ui.js?v=17";
 import {heading,grid} from "./consultation.js?v=13";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const roleName=r=>({professor:"Professor",estudante:"Estudante",responsavel:"Responsável",gestor:"Gestor",profissional:"Profissional"})[r]||r||"—";

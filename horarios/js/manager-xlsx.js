@@ -21,7 +21,7 @@ function zip(files){
 function colName(n){let s="";for(n++;n>0;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;}
 function sheetXml(rows,drawing){
  const cols=Math.max(1,...rows.map(r=>r.length));
- return header+'<worksheet xmlns="'+ns+'" xmlns:r="'+rels+'"><cols>'+Array.from({length:cols},(_,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(i===0?36:22)+'" customWidth="1"/>').join("")+'</cols><sheetData>'+rows.map((r,i)=>'<row r="'+(i+1)+'">'+r.map((value,j)=>{
+ return header+'<worksheet xmlns="'+ns+'" xmlns:r="'+rels+'"><cols>'+Array.from({length:cols},(_,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+Math.min(60,Math.max(i===0?36:22,...rows.slice(0,8).map(r=>String(r[i]??"").length+3)))+'" customWidth="1"/>').join("")+'</cols><sheetData>'+rows.map((r,i)=>'<row r="'+(i+1)+'">'+r.map((value,j)=>{
  const addr=colName(j)+(i+1);
  if(typeof value==="number"&&Number.isFinite(value))return '<c r="'+addr+'"><v>'+value+'</v></c>';
  return '<c r="'+addr+'" t="inlineStr"><is><t xml:space="preserve">'+xml(value===null?"—":value)+'</t></is></c>';

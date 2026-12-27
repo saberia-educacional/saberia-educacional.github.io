@@ -1,4 +1,4 @@
-import {TYPES,DAILY_LIMIT,dayFor,dateAllowed,dateDefault,formatDate,activeEvents,effectiveSchedule,eventInfo,relevantEvent,dateEvents,localDate} from "./daily.js?v=14";
+import {TYPES,DAILY_LIMIT,dayFor,dateAllowed,dateDefault,formatDate,activeEvents,effectiveSchedule,eventInfo,relevantEvent,dateEvents,localDate} from "./daily.js?v=17";
 import {heading} from "./consultation.js?v=13";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const named=(items,id)=>items.find(x=>x.id===id)?.name||"";
@@ -26,15 +26,15 @@ function upcoming(s,events,date,mode,id){
 }
 export function renderDailyReport(inst,p,s,events,date,mode,id,logo,context=""){
  const lessons=effectiveSchedule(s,events,date).filter(l=>byMode(l,mode,id));
- const day=dayFor(s,date);
+ const day=dayFor(s,date),exception=s.calendarExceptions?.[date];
  if(!dateAllowed(p,date))return '<div class="notice">Selecione uma data dentro do período letivo.</div>';
  const rows=lessons.map(l=>{const n=names(s,l);return '<tr><td>'+esc(time(s.slots[l.slot]))+'</td><td>'+esc(n.className)+'</td><td><strong>'+esc(n.subjectName)+'</strong></td><td>'+esc(l.teacherName)+'</td><td>'+esc(l.spaceName||"—")+'</td><td>'+(l.change?'<span class="daily-kind">'+esc(TYPES[l.change])+'</span>':'<span class="muted">Regular</span>')+'</td></tr>';}).join("");
- return '<section class="report-print-sheet daily-sheet">'+heading(inst+" — "+(p?.name||""),"Horário por data",formatDate(date)+(day>=0?" · "+s.days[day]:" · Sem aulas regulares neste dia")+(context?" · "+context:""),logo)+notices(s,events,date,mode,id)+'<div class="planning-scroll"><table class="data-table"><thead><tr><th>Horário</th><th>Turma</th><th>Disciplina</th><th>Professor</th><th>Espaço</th><th>Situação</th></tr></thead><tbody>'+(rows||'<tr><td colspan="6">Nenhuma aula prevista para esta data e filtro.</td></tr>')+'</tbody></table></div></section>';
+ return '<section class="report-print-sheet daily-sheet">'+heading(inst+" — "+(p?.name||""),"Horário por data",formatDate(date)+(exception?" · "+exception.label+(exception.kind==="letivo"?(day>=0?" · Grade de "+s.days[day]:" · Grade de referência indisponível"):" · Sem aulas"):(day>=0?" · "+s.days[day]:" · Sem aulas regulares neste dia"))+(context?" · "+context:""),logo)+notices(s,events,date,mode,id)+'<div class="planning-scroll"><table class="data-table"><thead><tr><th>Horário</th><th>Turma</th><th>Disciplina</th><th>Professor</th><th>Espaço</th><th>Situação</th></tr></thead><tbody>'+(rows||'<tr><td colspan="6">Nenhuma aula prevista para esta data e filtro.</td></tr>')+'</tbody></table></div></section>';
 }
 export function renderPersonalDaily(inst,p,publication,connection,events,date,mode,id,logo){
  const d=date||dateDefault(p);
  const controls='<div class="toolbar report-controls"><label for="dailyDate">Consulta por data</label>'+dateField("dailyDate",d,p)+'<button class="btn btn-light" data-daily="today">Hoje</button>'+(connection==="ready"?'<button class="btn btn-light" data-daily="print">Imprimir horário por data</button>':'')+'</div>';
- if(connection!=="ready")return '<section class="panel daily-personal"><h3>Alterações e horário por data</h3>'+controls+'<div class="notice">Não foi possível confirmar as alterações pontuais pelo servidor. A grade semanal abaixo permanece a versão base.</div></section>';
+ if(connection!=="ready")return '<section class="panel daily-personal"><h3>Alterações e horário por data</h3>'+controls+'<div class="notice">Não foi possível confirmar o calendário e as alterações pontuais pelo servidor. A grade semanal abaixo permanece a versão base.</div></section>';
  const s=publication.data;
  return '<section class="panel daily-personal"><div class="report-controls"><h3>Alterações e horário por data</h3><p class="muted">Consulte cancelamentos, substituições, reposições e remanejamentos. A grade semanal permanece inalterada.</p></div>'+controls+'<div class="daily-personal-output">'+renderDailyReport(inst,p,s,events,d,mode,id,logo)+ '</div>'+upcoming(s,events,d,mode,id)+'</section>';
 }
@@ -70,7 +70,7 @@ export function renderDaily({inst,p,publication,connection,events,date,mode,id,f
  const revisions=historyRevisions||[];
  const hist=manager?'<section class="panel daily-history"><div class="panel-head report-controls"><h3>Histórico e relatórios</h3><small>Registros de todas as revisões</small></div><div class="toolbar report-controls"><label for="dailyHistoryRev">Revisão</label><select class="field" id="dailyHistoryRev">'+select(revisions.map(r=>({id:r.id,name:"Revisão "+r.revision+(r.id===publication?.revisionId?" — vigente":" — histórica")})),historyId)+'</select><button class="btn btn-light" data-daily="history">Carregar histórico</button><label for="dailyHistoryType">Tipo</label><select class="field" id="dailyHistoryType">'+select(Object.entries(TYPES).map(([id,name])=>({id,name})),historyType,"Todos os tipos")+'</select>'+(historyConnection==="ready"&&history?'<button class="btn btn-light" data-daily="histPrint">Imprimir / Salvar PDF</button><button class="btn btn-light" data-daily="csv">Exportar CSV</button>':"")+'</div>'+(historyConnection==="loading"?'<div class="notice">Consultando histórico…</div>':historyConnection==="error"?'<div class="notice">Falha ao carregar histórico. Atualize e tente novamente.</div>':historyTable(inst,p,history,logo,writable,historyId===publication?.revisionId,events,historyType))+'</section>':"";
  if(!p)return intro+'<div class="notice">Selecione um período letivo.</div>';
- if(!live)return intro+'<div class="notice">'+(connection==="ready"?"Não há publicação vigente para consultar.":"Aguardando confirmação das alterações pelo servidor.")+'</div>'+hist;
+ if(!live)return intro+'<div class="notice">'+(connection==="ready"?"Não há publicação vigente para consultar.":"Aguardando confirmação do calendário e das alterações pelo servidor.")+'</div>'+hist;
  const d=date||dateDefault(p);
  const places=new Map((s.spaces||[]).map(x=>[x.id,x])),teachers=new Map(s.teachers.map(x=>[x.id,x]));
  for(const e of activeEvents(events)){if(e.teacherId)teachers.set(e.teacherId,{id:e.teacherId,name:e.teacherName});if(e.spaceId)places.set(e.spaceId,{id:e.spaceId,name:e.spaceName});}

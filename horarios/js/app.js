@@ -5,18 +5,20 @@ import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./valid
 import { generatePlan, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=10";
 import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=10";
 import {renderConsultation,reportCSV,heading} from "./consultation.js?v=13";
-import {readTeacherFile,prepareImport,csvEncode,TEMPLATE_ROWS,HEADERS} from "./import-teachers.js?v=10";
-import {renderImport} from "./import-ui.js?v=10";
+import {readTeacherFile,prepareImport,csvEncode,TEMPLATE_ROWS,HEADERS} from "./import-teachers.js?v=17";
+import {renderImport} from "./import-ui.js?v=17";
 import {renderSpaces,spaceFields,spaceAvailabilityFields} from "./spaces-ui.js?v=10";
 import {renderPublication,publicationProblems} from "./publication-ui.js?v=12";
 import {renderPeriods,renderHistory} from "./periods-ui.js?v=12";
-import {renderAcademic,renderPersonal,personalSelection} from "./academic-ui.js?v=14";
-import {renderDaily,historyRows as dailyHistoryRows} from "./daily-ui.js?v=14";
-import {dateDefault,validDate,activeEvents,prepareDailyEvent} from "./daily.js?v=15";
-import {prepareRequest} from "./requests.js?v=15";
-import {renderRequests} from "./requests-ui.js?v=15.1";
-import {managerMetrics,renderManagerDashboard,managerReportSheets} from "./manager-dashboard.js?v=16";
-import {buildManagerWorkbook,workbookLogo} from "./manager-xlsx.js?v=16";
+import {renderAcademic,renderPersonal,personalSelection} from "./academic-ui.js?v=17";
+import {renderDaily,historyRows as dailyHistoryRows} from "./daily-ui.js?v=17";
+import {dateDefault,validDate,activeEvents,prepareDailyEvent} from "./daily.js?v=17";
+import {prepareRequest} from "./requests.js?v=17";
+import {renderRequests} from "./requests-ui.js?v=17";
+import {managerMetrics,renderManagerDashboard,managerReportSheets} from "./manager-dashboard.js?v=17";
+import {buildManagerWorkbook,workbookLogo} from "./manager-xlsx.js?v=17";
+import {calendarBounds,inCalendarPeriod,validCalendarDate,normalizeCalendarInput,withCalendar,monthShift} from "./calendar.js?v=17";
+import {renderCalendar} from "./calendar-ui.js?v=17";
 // Usa a sessão única do documento principal; nenhuma nova instância do Auth.
 let portal=null;
 try{
@@ -50,6 +52,71 @@ let historyToken=0,historyRows=[],historySelected=null,historyConnection="loadin
 let state = defaults();
 let current = "dashboard";
 let managerDetail="",managerPrinting=false,navOpenGroup="";
+let calendarExceptions={},calendarConnection="loading",calendarError="",calendarStop=null,calendarToken=0,calendarMonth="",calendarDate="",calendarForm={};
+function resetCalendar(){
+ ++calendarToken;if(calendarStop){calendarStop();calendarStop=null;}
+ calendarExceptions={};calendarConnection="loading";calendarError="";calendarMonth="";calendarDate="";calendarForm={};
+}
+function currentDatePublication(){return officialPublication?.data?{...officialPublication,data:withCalendar(officialPublication.data,calendarExceptions)}:officialPublication;}
+function dateConnection(){return calendarConnection==="ready"?dailyConnection:calendarConnection;}
+function calendarBase(){
+ if(publicationConnection!=="ready")return null;
+ if(officialPublication?.status==="publicado"&&officialPublication.data)return withCalendar(officialPublication.data,calendarExceptions);
+ return canManage?withCalendar(state,calendarExceptions):null;
+}
+function canWriteCalendar(){return canEdit&&!!activePeriod&&calendarConnection==="ready"&&!!calendarBase()&&calendarBounds(activePeriod);}
+function watchCalendar(){
+ if(!activePeriod)return;
+ ++calendarToken;if(calendarStop){calendarStop();calendarStop=null;}
+ calendarConnection="loading";calendarError="";calendarExceptions={};
+ const token=calendarToken,serial=loadSerial,session=sessionSerial;
+ const valid=()=>token===calendarToken&&serial===loadSerial&&session===sessionSerial;
+ const refresh=()=>{if(["calendar","personal","daily","requests"].includes(current))render();};
+ try{
+  calendarStop=portal.watchCalendar(activeInstitution.id,activePeriod.id,rows=>{
+   if(!valid())return;calendarExceptions=rows||{};calendarConnection=rows?"ready":"loading";calendarError="";refresh();
+  },error=>{if(!valid())return;calendarExceptions={};calendarConnection="error";calendarError=requestErrorMessage(error);console.warn(error);refresh();});
+ }catch(error){if(valid()){calendarConnection="error";calendarError=requestErrorMessage(error);console.warn(error);refresh();}}
+}
+function selectCalendarDate(date){
+ if(!validCalendarDate(date))return;
+ calendarDate=date;calendarMonth=date.slice(0,7);calendarForm={...(calendarExceptions[date]||{})};render();
+}
+function bindCalendar(){
+ for(const [id,key] of [["calKind","kind"],["calLabel","label"],["calReference","referenceDay"]]){
+  const el=root.querySelector("#"+id);
+  if(el)el.addEventListener(id==="calLabel"?"input":"change",()=>{calendarForm[key]=el.value;if(id==="calKind")render();});
+ }
+}
+async function calendarAction(action,value){
+ if(current!=="calendar"||!activePeriod||busy)return;
+ if(action==="refresh"){await selectInstitution(activeInstitution.id,activePeriod.id,"calendar");return;}
+ if(action==="select"){selectCalendarDate(value);return;}
+ if(action==="prev"||action==="next"){
+  const m=monthShift(calendarMonth,action==="prev"?-1:1);if(!m)return;
+  if(m<activePeriod.startDate.slice(0,7)||m>activePeriod.endDate.slice(0,7))return;
+  selectCalendarDate(m===activePeriod.startDate.slice(0,7)?activePeriod.startDate:m+"-01");return;
+ }
+ if(action==="daily"){if(calendarConnection==="ready"&&inCalendarPeriod(activePeriod,calendarDate)){dailyDate=calendarDate;goView("daily");}return;}
+ if(action==="print"){if(calendarConnection!=="ready"||!calendarBase()||!calendarBounds(activePeriod))return;document.body.classList.add("print-calendar");try{window.print();}finally{document.body.classList.remove("print-calendar");}return;}
+ if(!canWriteCalendar()||!["save","remove"].includes(action))return;
+ let input=null;
+ try{
+  if(action==="save"){
+   input=normalizeCalendarInput(activePeriod,calendarDate,{kind:root.querySelector("#calKind")?.value,label:root.querySelector("#calLabel")?.value,referenceDay:root.querySelector("#calReference")?.value},calendarBase().days);
+   if(!confirm("Salvar esta data no calendário? O horário por data será atualizado sem alterar a grade semanal."))return;
+  }else{if(!calendarExceptions[calendarDate]||!confirm("Remover a data especial e restaurar a programação regular?"))return;}
+ }catch(error){toast(error.message,"error");return;}
+ const serial=loadSerial,session=sessionSerial,id=activeInstitution.id,key=activePeriod.id,date=calendarDate;
+ busy=true;document.querySelector("#institutionSelector").disabled=true;document.querySelector("#periodSelector").disabled=true;
+ root.querySelectorAll("button,input,select").forEach(el=>el.disabled=true);
+ try{
+  await portal.saveCalendarDate(id,key,date,input);
+  if(serial!==loadSerial||session!==sessionSerial)return;
+  calendarForm=input||{};toast(input?"Data registrada no calendário.":"Data especial removida.");
+ }catch(error){if(serial===loadSerial&&session===sessionSerial)toast("Não foi possível atualizar o calendário: "+friendlyAuthError(error),"error");}
+ finally{if(serial===loadSerial&&session===sessionSerial){busy=false;document.querySelector("#institutionSelector").disabled=false;document.querySelector("#periodSelector").disabled=false;render();}}
+}
 const managerViews=["teachers","classes","spaces","occurrences","requests"];
 function currentMetrics(){
  return managerMetrics({state,period:activePeriod,publication:officialPublication,publicationConnection,dailyConnection,events:dailyEvents,requests:requestRows,requestConnection,draftChanged:officialDraftChanged()});
@@ -97,7 +164,7 @@ let loadSerial = 0;
 let officialPublication=null,publicationConnection="loading",publicationPeriod="",officialFilters={mode:"class",day:"",shift:""};
 let stopPublication=null,watchSerial=0,draftUpdatedAt=null,draftSavedAfterLoad=false;
 function resetPublication(){
- managerDetail="";managerPrinting=false;navOpenGroup="";resetDaily();resetRequests();
+ managerDetail="";managerPrinting=false;navOpenGroup="";resetCalendar();resetDaily();resetRequests();
  ++watchSerial;
  if(stopPublication){stopPublication();stopPublication=null;}
  officialPublication=null;publicationConnection="loading";publicationPeriod="";
@@ -107,7 +174,7 @@ function watchOfficial(){
  if(!activeInstitution||(!activePeriod&&!legacyFallback))return;
  if(stopPublication){stopPublication();stopPublication=null;}
  const token=++watchSerial,session=sessionSerial,serial=loadSerial;
- publicationConnection="loading";officialPublication=null;if(["official","personal","daily","requests","dashboard"].includes(current))render();
+ publicationConnection="loading";officialPublication=null;if(["official","personal","daily","requests","dashboard","calendar"].includes(current))render();
  const valid=()=>token===watchSerial&&session===sessionSerial&&serial===loadSerial;
  try{
   stopPublication=portal.watchPublication(activeInstitution.id,activePeriod?.id||null,snap=>{
@@ -123,20 +190,23 @@ function watchOfficial(){
     for(const k of ["startDate","endDate"])if(typeof officialPublication[k]==="string")activePeriod[k]=officialPublication[k];
    }
    if(officialPublication?.period&&!publicationPeriod)publicationPeriod=officialPublication.period;
-   if(snap&&officialPublication?.status==="publicado"&&activePeriod&&officialPublication.revisionId)watchDaily(officialPublication.revisionId);
+   if(snap&&officialPublication?.status==="publicado"&&activePeriod&&officialPublication.revisionId){
+    watchDaily(officialPublication.revisionId);
+    if(!canManage&&calendarConnection==="error")watchCalendar();
+   }
    else {clearDailyWatch();if(snap)dailyConnection="ready";}
-   if(["official","history","personal","daily","requests","dashboard"].includes(current))render();
+   if(["official","history","personal","daily","requests","dashboard","calendar"].includes(current))render();
    if(!canManage)setSaveState(snap?"● Consulta oficial sincronizada":"● Aguardando conexão",!snap);
   },error=>{
    if(!valid())return;
    officialPublication=null;publicationConnection="error";clearDailyWatch();
-   if(["official","personal","daily","requests","dashboard"].includes(current))render();
+   if(["official","personal","daily","requests","dashboard","calendar"].includes(current))render();
    if(!canEdit)setSaveState("● Falha na consulta oficial",true);
    console.error("Falha ao consultar a publicação:",error);
   });
  }catch(error){
   officialPublication=null;publicationConnection="error";clearDailyWatch();
-  if(["official","personal","daily","requests","dashboard"].includes(current))render();
+  if(["official","personal","daily","requests","dashboard","calendar"].includes(current))render();
   if(!canEdit)setSaveState("● Falha na consulta oficial",true);
   console.error(error);
  }
@@ -160,7 +230,7 @@ const planningFingerprint=s=>fingerprint(Object.fromEntries(["teachers","classes
 let sessionSerial = 0;
 const root = document.querySelector("#viewRoot");
 const dialog = document.querySelector("#editDialog");
-const titles = {requests:"Solicitações docentes",daily:"Alterações pontuais",academic:"Vínculos acadêmicos",personal:"Meu horário",periods:"Períodos letivos",history:"Histórico de horários",official:"Horários oficiais",dashboard:"Painel geral",schedule:"Montar horários",consultation:"Consultas de horários",spaces:"Salas e laboratórios",teacherImport:"Importar professores",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
+const titles = {calendar:"Calendário acadêmico",requests:"Solicitações docentes",daily:"Alterações pontuais",academic:"Vínculos acadêmicos",personal:"Meu horário",periods:"Períodos letivos",history:"Histórico de horários",official:"Horários oficiais",dashboard:"Painel geral",schedule:"Montar horários",consultation:"Consultas de horários",spaces:"Salas e laboratórios",teacherImport:"Importar professores",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
 
 function toast(msg, kind="normal") {
   const el = document.createElement("div");
@@ -313,6 +383,7 @@ function resetHistory(){
 }
 function allowedView(view){
  if(view==="dashboard")return canManage&&!!activePeriod;
+ if(view==="calendar")return !!activePeriod;
  if(view==="personal")return !!activeInstitution;
  if(view==="daily")return !!activePeriod;
  if(view==="requests")return !!activePeriod&&(canManage||personalRole()==="professor");
@@ -411,9 +482,10 @@ async function selectPeriod(key,view=null){
    for(const k of ["teachers","classes","subjects","slots","days","lessons","spaces"])if(!Array.isArray(state[k]))throw new Error("Dados acadêmicos inválidos.");
   }
   activePeriod=p;publicationPeriod=p.name;canEdit=canManage&&p.status==="aberto";
+  calendarDate=dateDefault(p);calendarMonth=calendarDate.slice(0,7);
   current=view&&allowedView(view)?view:canManage?"dashboard":"official";
   busy=false;setPeriodNavigation();setSaveState(canManage?"● Período sincronizado":"● Consultando publicação...");
-  render();watchOfficial();if(current==="history")loadHistory();else if(current==="academic")loadAcademic();else if(current==="personal")watchPersonal();else if(current==="daily")loadDailyHistory();else if(current==="requests"){watchRequests();watchPersonal();}else if(current==="dashboard")watchRequests();
+  render();watchOfficial();watchCalendar();if(current==="history")loadHistory();else if(current==="academic")loadAcademic();else if(current==="personal")watchPersonal();else if(current==="daily")loadDailyHistory();else if(current==="requests"){watchRequests();watchPersonal();}else if(current==="dashboard")watchRequests();
  }catch(error){
   if(serial!==loadSerial||session!==sessionSerial)return;
   state=defaults();activePeriod=null;canEdit=false;busy=false;current=canManage?"periods":"official";
@@ -428,7 +500,7 @@ function stopRequestWatch(){
 }
 function resetRequests(){stopRequestWatch();requestForm={};requestFilter="todas";}
 function canReviewRequests(){return !!(canManage&&activeInstitution&&managerScopeId===activeInstitution.id&&activeInstitution.managerUserId===currentUser.uid);}
-function canSubmitRequest(){return !!(activePeriod?.status==="aberto"&&officialPublication?.status==="publicado"&&publicationConnection==="ready"&&dailyConnection==="ready"&&personalConnection==="ready"&&requestConnection==="ready"&&personalRole()==="professor"&&personalLinks[0]?.kind==="professor");}
+function canSubmitRequest(){return !!(activePeriod?.status==="aberto"&&officialPublication?.status==="publicado"&&publicationConnection==="ready"&&dateConnection()==="ready"&&personalConnection==="ready"&&requestConnection==="ready"&&personalRole()==="professor"&&personalLinks[0]?.kind==="professor");}
 function requestErrorMessage(error){
  const code=String(error?.code||"erro desconhecido").slice(0,80);
  const detail=String(error?.message||"").slice(0,600);
@@ -465,12 +537,13 @@ async function requestAction(name,id){
   const get=id=>root.querySelector("#"+id)?.value;
   input={type:get("requestType"),sourceDate:get("requestSourceDate"),sourceLessonId:get("requestSourceLesson"),targetDate:get("requestTargetDate"),slot:get("requestSlot"),teacherId:get("requestTeacher"),spaceId:get("requestSpace"),reason:get("requestReason")};
   if(requestRows.some(r=>r.status==="pendente"&&r.revisionId===officialPublication.revisionId&&r.proposal.sourceDate===input.sourceDate&&r.proposal.sourceLessonId===input.sourceLessonId))return toast("Já existe solicitação pendente para essa aula.","error");
-  try{prepareRequest(officialPublication.data,activePeriod,dailyEvents,personalLinks[0],input,"preview");}
+  try{prepareRequest(currentDatePublication().data,activePeriod,dailyEvents,personalLinks[0],input,"preview");}
   catch(error){return toast(error.message,"error");}
   if(!confirm("Enviar ao gestor institucional? A grade não será alterada até a aprovação."))return;
  }else{
   const r=requestRows.find(x=>x.id===id&&x.status==="pendente");if(!r)return;
   if(name==="approve"&&canReviewRequests()){
+   if(dateConnection()!=="ready")return toast("Aguarde a confirmação do calendário e do diário de alterações.","error");
    if(!confirm("Aprovar? O sistema revalidará os conflitos e registrará a alteração apenas se a proposta continuar válida."))return;
    decision="aprovada";
   }else if(name==="reject"&&canReviewRequests()){
@@ -503,7 +576,7 @@ function resetDaily(){
  ++dailyHistoryToken;dailyHistoryData=null;dailyHistoryRevisions=[];dailyHistoryId="";dailyHistoryConnection="idle";dailyHistoryType="";
 }
 function canWriteDaily(){
- return !!(activePeriod&&canEdit&&managerScopeId===activeInstitution?.id&&activeInstitution?.managerUserId===currentUser?.uid&&officialPublication?.status==="publicado"&&publicationConnection==="ready"&&dailyConnection==="ready");
+ return !!(activePeriod&&canEdit&&managerScopeId===activeInstitution?.id&&activeInstitution?.managerUserId===currentUser?.uid&&officialPublication?.status==="publicado"&&publicationConnection==="ready"&&dateConnection()==="ready");
 }
 function watchDaily(revision){
  if(dailyRevision===revision&&dailyStop)return;
@@ -565,7 +638,7 @@ async function dailyAction(name,id){
  if(name==="refresh"){await selectInstitution(activeInstitution.id,activePeriod.id,current);return;}
  if(name==="date"||name==="today"){dailyDate=name==="today"?dateDefault(activePeriod):id;render();return;}
  if(name==="print"){
-  if(publicationConnection==="ready"&&officialPublication?.status==="publicado"&&dailyConnection==="ready"&&(current!=="personal"||personalConnection==="ready"))printDaily("day");
+  if(publicationConnection==="ready"&&officialPublication?.status==="publicado"&&dateConnection()==="ready"&&(current!=="personal"||personalConnection==="ready"))printDaily("day");
   return;
  }
  if(current!=="daily")return;
@@ -586,7 +659,7 @@ async function dailyAction(name,id){
   const get=id=>root.querySelector("#"+id)?.value;
   input={type:get("dailyType"),sourceDate:get("dailySourceDate"),sourceLessonId:get("dailySourceLesson"),targetDate:get("dailyTargetDate"),slot:get("dailySlot"),teacherId:get("dailyTeacher"),spaceId:get("dailySpace"),reason:get("dailyReason")};
  }
- try{prepareDailyEvent(officialPublication.data,state,{...activePeriod,status:"aberto",publicationStatus:"publicado"},dailyEvents,input,"preview");}
+ try{prepareDailyEvent(currentDatePublication().data,state,{...activePeriod,status:"aberto",publicationStatus:"publicado"},dailyEvents,input,"preview");}
  catch(error){return toast(error.message,"error");}
  if(!confirm(name==="revoke"?"Revogar esta alteração? A operação ficará no histórico.":"Confirmar a alteração pontual? Os membros da instituição poderão consultar o aviso e o horário por data."))return;
  const institution=activeInstitution.id,key=activePeriod.id,rev=officialPublication.revisionId,session=sessionSerial,serial=loadSerial;
@@ -823,7 +896,7 @@ function render() {
     b.classList.toggle("active",b.dataset.view===current);
     if(b.dataset.view&&b.setAttribute){if(b.dataset.view===current)b.setAttribute("aria-current","page");else b.removeAttribute?.("aria-current");}
   });syncNavGroups();
-  root.innerHTML = current==="dashboard"?renderManagerDashboard({metrics:currentMetrics(),institution:activeInstitution.name,logo:institutionLogo,editable:canEdit,selected:managerDetail,printing:managerPrinting}):current==="requests"?renderRequests({period:activePeriod,publication:officialPublication,publicationConnection,dailyConnection,events:dailyEvents,link:personalLinks[0],linkConnection:personalConnection,rows:requestRows,connection:requestConnection,errorDetail:requestError,form:requestForm,filter:requestFilter,manager:canManage,writable:canReviewRequests(),teacher:!canManage&&personalRole()==="professor",focused:entryRequest,canSubmit:canSubmitRequest()}):current==="daily"?renderDaily({inst:activeInstitution.name,p:activePeriod,publication:officialPublication,connection:publicationConnection==="ready"?dailyConnection:publicationConnection,events:dailyEvents,date:dailyDate,mode:dailyMode,id:dailyFilter,form:dailyForm,draft:state,manager:canManage,writable:canWriteDaily(),logo:institutionLogo,history:dailyHistoryData,historyRevisions:dailyHistoryRevisions,historyId:dailyHistoryId,historyConnection:dailyHistoryConnection,historyType:dailyHistoryType}):current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),officialPublication,publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage,{connection:dailyConnection,events:dailyEvents,date:dailyDate}):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
+  root.innerHTML = current==="calendar"?renderCalendar({period:activePeriod,s:calendarBase(),connection:calendarConnection,month:calendarMonth,date:calendarDate,form:calendarForm,writable:canWriteCalendar(),manager:canManage,logo:institutionLogo,institution:activeInstitution.name,baseLabel:officialPublication?.status==="publicado"?"Grade oficial vigente — revisão "+officialPublication.revision:"Rascunho semanal (não oficial)",publicationReady:publicationConnection==="ready"&&officialPublication?.status==="publicado",error:calendarError}):current==="dashboard"?renderManagerDashboard({metrics:currentMetrics(),institution:activeInstitution.name,logo:institutionLogo,editable:canEdit,selected:managerDetail,printing:managerPrinting}):current==="requests"?renderRequests({period:activePeriod,publication:currentDatePublication(),publicationConnection,dailyConnection:dateConnection(),events:dailyEvents,link:personalLinks[0],linkConnection:personalConnection,rows:requestRows,connection:requestConnection,errorDetail:requestError,form:requestForm,filter:requestFilter,manager:canManage,writable:canReviewRequests(),teacher:!canManage&&personalRole()==="professor",focused:entryRequest,canSubmit:canSubmitRequest()}):current==="daily"?renderDaily({inst:activeInstitution.name,p:activePeriod,publication:currentDatePublication(),connection:publicationConnection==="ready"?dateConnection():publicationConnection,events:dailyEvents,date:dailyDate,mode:dailyMode,id:dailyFilter,form:dailyForm,draft:state,manager:canManage,writable:canWriteDaily(),logo:institutionLogo,history:dailyHistoryData,historyRevisions:dailyHistoryRevisions,historyId:dailyHistoryId,historyConnection:dailyHistoryConnection,historyType:dailyHistoryType}):current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),currentDatePublication(),publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage,{connection:dateConnection(),events:dailyEvents,date:dailyDate}):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
     (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):
     current==="consultation"?renderConsultation(state,activeInstitution.name+" — "+(activePeriod?.name||"")+" — RASCUNHO (não oficial)",consultationFilters,false,institutionLogo):
     current==="spaces"?renderSpaces(state,canEdit):
@@ -833,6 +906,7 @@ function render() {
   if(current==="official"&&activePeriod&&officialPublication?.status==="publicado"&&publicationConnection==="ready"){root.innerHTML='<div class="notice report-controls"><strong>Grade semanal oficial.</strong> Consulte as ocorrências, substituições e reposições por data. <button class="btn btn-light btn-small" data-daily="open">Alterações por data</button></div>'+root.innerHTML;}
   if(current==="personal"&&personalRole()==="professor"&&activePeriod)root.innerHTML='<div class="toolbar report-controls"><button class="btn btn-primary" data-request="open">Minhas solicitações</button></div>'+root.innerHTML;
   bindCommon();
+  if(current==="calendar")bindCalendar();
   if(current==="requests")bindRequests();
   if(current==="personal"||current==="daily"||current==="requests")bindDaily();
   if(current==="personal"){const student=root.querySelector("#personalStudent");if(student)student.onchange=()=>{personalSelected=student.value;render();};}
@@ -865,6 +939,7 @@ function bindCommon(){
 root.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if(!b||busy||!activeInstitution)return;
+  if(b.dataset.calendar){calendarAction(b.dataset.calendar,b.dataset.id);return;}
   if(b.dataset.manager||b.dataset.managerDetail){managerAction(b.dataset.managerDetail||b.dataset.manager);return;}
   if(b.dataset.view){goView(b.dataset.view);return;}
   if(b.dataset.request){requestAction(b.dataset.request,b.dataset.id);return;}
@@ -901,6 +976,10 @@ async function publicationAction(name){
  if(!canEdit||!activePeriod||publicationConnection!=="ready"||!["publish","withdraw"].includes(name))return;
  const period=activePeriod.name,rev=officialPublication?.revision||0;
  if(name==="publish"){
+  if(calendarConnection!=="ready")return toast("Aguarde a confirmação do calendário acadêmico antes de publicar.","error");
+  const days=state.days.map(dayKey);
+  const invalid=Object.entries(calendarExceptions).find(([date,e])=>inCalendarPeriod(activePeriod,date)&&e.kind==="letivo"&&!days.includes(e.referenceDay));
+  if(invalid)return toast("O dia letivo especial "+invalid[0]+" não possui mais uma grade de referência. Confira o calendário.","error");
   if(!period||period.length>80)return toast("Informe o período letivo (até 80 caracteres).","error");
   const problems=publicationProblems(state);if(problems.length)return toast(problems[0],"error");
   if(!confirm("Publicar a revisão "+(rev+1)+" do período "+period+"? A nova versão substituirá a publicação vigente deste período. A revisão anterior e suas alterações pontuais permanecerão no histórico administrativo. Alterações pontuais NÃO serão copiadas automaticamente para a nova revisão."))return;
@@ -1128,8 +1207,9 @@ async function removeRecord(type,id){
 function download(name,data,type){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 async function teacherImportAction(name){
   if(!canEdit||busy||!activeInstitution||current!=="teacherImport")return;
-  if(name==="template"){download("modelo-professores-saberia.csv",csvEncode([HEADERS,HEADERS.map(()=>"")]),"text/csv;charset=utf-8");return;}
-  if(name==="example"){download("exemplo-professores-saberia.csv",csvEncode(TEMPLATE_ROWS),"text/csv;charset=utf-8");return;}
+  if(name==="template"){download("modelo-professores-saberia.xlsx",buildManagerWorkbook([{name:"Professores",rows:[HEADERS,HEADERS.map(()=>"")]}]),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");return;}
+  if(name==="templateCSV"){download("modelo-professores-saberia.csv",csvEncode([HEADERS,HEADERS.map(()=>"")]),"text/csv;charset=utf-8");return;}
+  if(name==="example"){download("exemplo-professores-saberia.xlsx",buildManagerWorkbook([{name:"Professores",rows:TEMPLATE_ROWS}]),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");return;}
   if(name==="discard"){resetTeacherImport();render();return;}
   if(teacherImportLoading||progress)return;
   if(name==="preview"){

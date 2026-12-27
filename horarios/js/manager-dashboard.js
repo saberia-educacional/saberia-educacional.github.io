@@ -2,7 +2,7 @@
 // Não escreve no Firestore e distingue rascunho semanal de ocorrências oficiais.
 import {available,shiftName,slotShift,SHIFT_LABELS,teacherLimit,lessonKey,inspectCurriculum} from "./planner.js?v=10";
 import {validate} from "./validation.js?v=10";
-import {activeEvents,eventInfo} from "./daily.js?v=15";
+import {activeEvents,eventInfo} from "./daily.js?v=17";
 import {heading} from "./consultation.js?v=13";
 
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
