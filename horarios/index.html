@@ -4,7 +4,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="SABERIA HORÁRIOS — módulo institucional de organização de horários do ecossistema SABERIA EDUCACIONAL">
 <title>SABERIA HORÁRIOS | SABERIA EDUCACIONAL</title>
-<link rel="stylesheet" href="css/style.css?v=15">
+<link rel="stylesheet" href="css/style.css?v=16">
 </head>
 <body>
 <section class="auth-gate" id="authGate">
@@ -24,24 +24,49 @@
   <div id="institutionLogoBlock" class="institution-logo-block" hidden><img id="institutionLogo" alt="Logo institucional"><span id="institutionLogoName"></span></div>
   <div class="module-tag">MÓDULO DE GESTÃO</div>
   <div class="product-name">◷ <span>SABERIA HORÁRIOS</span></div>
-  <nav id="navigation">
+  <nav id="navigation" aria-label="Navegação do módulo">
     <button class="nav-link active" data-view="dashboard">▦ <span>Painel geral</span></button>
-    <button class="nav-link" data-view="schedule">▤ <span>Montar horários</span></button>
-    <button class="nav-link" data-view="planning">✧ <span>Geração automática</span></button>
-    <button class="nav-link" data-view="teachers">♙ <span>Professores</span></button>
-    <button class="nav-link" data-view="classes">▧ <span>Turmas</span></button>
-    <button class="nav-link" data-view="subjects">◈ <span>Disciplinas</span></button>
-    <button class="nav-link" data-view="settings">⚙ <span>Configurações</span></button>
-    <button class="nav-link" data-view="spaces">▧ <span>Salas e laboratórios</span></button>
-    <button class="nav-link" data-view="periods">▣ <span>Períodos letivos</span></button>
-    <button class="nav-link" data-view="history">◷ <span>Histórico de horários</span></button>
-    <button class="nav-link" data-view="academic">♙ <span>Vínculos acadêmicos</span></button>
-    <button class="nav-link" data-view="personal">◷ <span>Meu horário</span></button>
-    <button class="nav-link" data-view="requests">☷ <span>Solicitações docentes</span></button>
-    <button class="nav-link" data-view="daily">↔ <span>Alterações pontuais</span></button>
-    <button class="nav-link" data-view="official">✓ <span>Horários oficiais</span></button>
-    <button class="nav-link" data-view="consultation">▤ <span>Consultas de horários</span></button>
-    <button class="nav-link" data-view="reports">▥ <span>Relatórios e dados</span></button>
+    <div class="nav-group" data-group="cadastros">
+      <button type="button" class="nav-group-toggle" data-nav-group="cadastros" aria-expanded="false" aria-controls="nav-cadastros"><span aria-hidden="true">♙</span><span>Cadastros</span><span class="nav-chevron" aria-hidden="true">⌄</span></button>
+      <div class="nav-group-items" id="nav-cadastros" hidden>
+        <button class="nav-link" data-view="teachers">♙ <span>Professores</span></button>
+        <button class="nav-link" data-view="classes">▧ <span>Turmas</span></button>
+        <button class="nav-link" data-view="subjects">◈ <span>Disciplinas</span></button>
+        <button class="nav-link" data-view="spaces">▧ <span>Salas e laboratórios</span></button>
+      </div>
+    </div>
+    <div class="nav-group" data-group="horarios">
+      <button type="button" class="nav-group-toggle" data-nav-group="horarios" aria-expanded="false" aria-controls="nav-horarios"><span aria-hidden="true">▤</span><span>Horários</span><span class="nav-chevron" aria-hidden="true">⌄</span></button>
+      <div class="nav-group-items" id="nav-horarios" hidden>
+        <button class="nav-link" data-view="schedule">▤ <span>Montar horários</span></button>
+        <button class="nav-link" data-view="planning">✧ <span>Geração automática</span></button>
+        <button class="nav-link" data-view="official">✓ <span>Horários oficiais</span></button>
+      </div>
+    </div>
+    <div class="nav-group" data-group="academica">
+      <button type="button" class="nav-group-toggle" data-nav-group="academica" aria-expanded="false" aria-controls="nav-academica"><span aria-hidden="true">☷</span><span>Gestão acadêmica</span><span class="nav-chevron" aria-hidden="true">⌄</span></button>
+      <div class="nav-group-items" id="nav-academica" hidden>
+        <button class="nav-link" data-view="academic">♙ <span>Vínculos acadêmicos</span></button>
+        <button class="nav-link" data-view="requests">☷ <span>Solicitações docentes</span></button>
+        <button class="nav-link" data-view="daily">↔ <span>Alterações pontuais</span></button>
+      </div>
+    </div>
+    <div class="nav-group" data-group="consultas">
+      <button type="button" class="nav-group-toggle" data-nav-group="consultas" aria-expanded="false" aria-controls="nav-consultas"><span aria-hidden="true">▥</span><span>Consultas e relatórios</span><span class="nav-chevron" aria-hidden="true">⌄</span></button>
+      <div class="nav-group-items" id="nav-consultas" hidden>
+        <button class="nav-link" data-view="personal">◷ <span>Meu horário</span></button>
+        <button class="nav-link" data-view="consultation">▤ <span>Consultas de horários</span></button>
+        <button class="nav-link" data-view="history">◷ <span>Histórico de horários</span></button>
+        <button class="nav-link" data-view="reports">▥ <span>Relatórios e dados</span></button>
+      </div>
+    </div>
+    <div class="nav-group" data-group="config">
+      <button type="button" class="nav-group-toggle" data-nav-group="config" aria-expanded="false" aria-controls="nav-config"><span aria-hidden="true">⚙</span><span>Configurações</span><span class="nav-chevron" aria-hidden="true">⌄</span></button>
+      <div class="nav-group-items" id="nav-config" hidden>
+        <button class="nav-link" data-view="periods">▣ <span>Períodos letivos</span></button>
+        <button class="nav-link" data-view="settings">⚙ <span>Dias e horários de aula</span></button>
+      </div>
+    </div>
   </nav>
   <a class="nav-link back-link" href="../" target="_top" data-back-saberia>← <span>Voltar ao SABERIA</span></a><div class="sidebar-bottom"><span class="status-dot"></span><span id="sidebarStatus">Dados institucionais</span></div>
 </aside>
@@ -59,5 +84,5 @@ if(window.top===window.self){
   window.location.replace(new URL(new URLSearchParams(window.location.search).get("view")==="personal"?"../?modulo=meu-horario":"../?modulo=horarios",window.location.href).href);
 }
 </script>
-<script type="module" src="js/app.js?v=15.1"></script>
+<script type="module" src="js/app.js?v=16"></script>
 </body></html>

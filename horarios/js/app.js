@@ -15,6 +15,8 @@ import {renderDaily,historyRows as dailyHistoryRows} from "./daily-ui.js?v=14";
 import {dateDefault,validDate,activeEvents,prepareDailyEvent} from "./daily.js?v=15";
 import {prepareRequest} from "./requests.js?v=15";
 import {renderRequests} from "./requests-ui.js?v=15.1";
+import {managerMetrics,renderManagerDashboard,managerReportSheets} from "./manager-dashboard.js?v=16";
+import {buildManagerWorkbook,workbookLogo} from "./manager-xlsx.js?v=16";
 // Usa a sessão única do documento principal; nenhuma nova instância do Auth.
 let portal=null;
 try{
@@ -47,13 +49,55 @@ function setInstitutionLogo(value,name=""){
 let historyToken=0,historyRows=[],historySelected=null,historyConnection="loading",historyFilters={mode:"class",day:"",shift:""};
 let state = defaults();
 let current = "dashboard";
+let managerDetail="",managerPrinting=false,navOpenGroup="";
+const managerViews=["teachers","classes","spaces","occurrences","requests"];
+function currentMetrics(){
+ return managerMetrics({state,period:activePeriod,publication:officialPublication,publicationConnection,dailyConnection,events:dailyEvents,requests:requestRows,requestConnection,draftChanged:officialDraftChanged()});
+}
+async function managerAction(action){
+ if(!activeInstitution||!activePeriod||!canManage||busy||current!=="dashboard")return;
+ if(action==="show"){managerDetail="teachers";render();return;}
+ if(action==="hide"){managerDetail="";render();return;}
+ if(managerViews.includes(action)){managerDetail=action;render();return;}
+ if(action==="pdf"){
+  managerPrinting=true;document.body.classList.add("print-manager");render();
+  try{window.print();}finally{managerPrinting=false;document.body.classList.remove("print-manager");render();}
+  return;
+ }
+ if(action==="excel"){
+  const serial=loadSerial,session=sessionSerial,id=activeInstitution.id,key=activePeriod.id;
+  const sheets=managerReportSheets(currentMetrics(),activeInstitution.name);
+  let image=null;
+  try{image=await workbookLogo(institutionLogo);}catch(error){console.warn(error);if(session===sessionSerial&&serial===loadSerial)toast("Logo indisponível para esta exportação. A planilha mantém o nome institucional.","error");}
+  if(session!==sessionSerial||serial!==loadSerial||activeInstitution?.id!==id||activePeriod?.id!==key||!canManage||current!=="dashboard")return;
+  try{download("saberia-painel-gerencial.xlsx",buildManagerWorkbook(sheets,image),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");}catch(error){toast("Não foi possível exportar os indicadores: "+error.message,"error");}
+ }
+}
+function syncNavGroups(reveal=false){
+ const nav=document.querySelector("#navigation");if(!nav)return;
+ nav.classList.toggle("member-nav",!canManage);
+ const groups=[...nav.querySelectorAll(".nav-group")];
+ if(reveal){
+  const selected=groups.find(g=>[...g.querySelectorAll("[data-view]")].some(b=>b.dataset.view===current&&!b.hidden));
+  if(selected)navOpenGroup=selected.dataset.group;
+  else if(current==="dashboard")navOpenGroup="";
+ }
+ for(const g of groups){
+  const links=[...g.querySelectorAll("[data-view]")];
+  const visible=links.some(b=>!b.hidden),selected=links.some(b=>!b.hidden&&b.dataset.view===current);
+  const toggle=g.querySelector("[data-nav-group]"),items=g.querySelector(".nav-group-items");
+  g.hidden=!visible;g.classList.toggle("has-current",selected);
+  if(toggle){toggle.hidden=!canManage;toggle.setAttribute("aria-expanded",String(canManage&&navOpenGroup===g.dataset.group));}
+  if(items)items.hidden=!visible||(canManage&&navOpenGroup!==g.dataset.group);
+ }
+}
 let editing = null;
 let busy = false;
 let loadSerial = 0;
 let officialPublication=null,publicationConnection="loading",publicationPeriod="",officialFilters={mode:"class",day:"",shift:""};
 let stopPublication=null,watchSerial=0,draftUpdatedAt=null,draftSavedAfterLoad=false;
 function resetPublication(){
- resetDaily();resetRequests();
+ managerDetail="";managerPrinting=false;navOpenGroup="";resetDaily();resetRequests();
  ++watchSerial;
  if(stopPublication){stopPublication();stopPublication=null;}
  officialPublication=null;publicationConnection="loading";publicationPeriod="";
@@ -63,7 +107,7 @@ function watchOfficial(){
  if(!activeInstitution||(!activePeriod&&!legacyFallback))return;
  if(stopPublication){stopPublication();stopPublication=null;}
  const token=++watchSerial,session=sessionSerial,serial=loadSerial;
- publicationConnection="loading";officialPublication=null;if(current==="official"||current==="personal"||current==="daily"||current==="requests")render();
+ publicationConnection="loading";officialPublication=null;if(["official","personal","daily","requests","dashboard"].includes(current))render();
  const valid=()=>token===watchSerial&&session===sessionSerial&&serial===loadSerial;
  try{
   stopPublication=portal.watchPublication(activeInstitution.id,activePeriod?.id||null,snap=>{
@@ -81,18 +125,18 @@ function watchOfficial(){
    if(officialPublication?.period&&!publicationPeriod)publicationPeriod=officialPublication.period;
    if(snap&&officialPublication?.status==="publicado"&&activePeriod&&officialPublication.revisionId)watchDaily(officialPublication.revisionId);
    else {clearDailyWatch();if(snap)dailyConnection="ready";}
-   if(current==="official"||current==="history"||current==="personal"||current==="daily"||current==="requests")render();
+   if(["official","history","personal","daily","requests","dashboard"].includes(current))render();
    if(!canManage)setSaveState(snap?"● Consulta oficial sincronizada":"● Aguardando conexão",!snap);
   },error=>{
    if(!valid())return;
    officialPublication=null;publicationConnection="error";clearDailyWatch();
-   if(current==="official"||current==="personal"||current==="daily"||current==="requests")render();
+   if(["official","personal","daily","requests","dashboard"].includes(current))render();
    if(!canEdit)setSaveState("● Falha na consulta oficial",true);
    console.error("Falha ao consultar a publicação:",error);
   });
  }catch(error){
   officialPublication=null;publicationConnection="error";clearDailyWatch();
-  if(current==="official"||current==="personal"||current==="daily"||current==="requests")render();
+  if(["official","personal","daily","requests","dashboard"].includes(current))render();
   if(!canEdit)setSaveState("● Falha na consulta oficial",true);
   console.error(error);
  }
@@ -268,6 +312,7 @@ function resetHistory(){
  ++historyToken;historyRows=[];historySelected=null;historyConnection="loading";historyFilters={mode:"class",day:"",shift:""};
 }
 function allowedView(view){
+ if(view==="dashboard")return canManage&&!!activePeriod;
  if(view==="personal")return !!activeInstitution;
  if(view==="daily")return !!activePeriod;
  if(view==="requests")return !!activePeriod&&(canManage||personalRole()==="professor");
@@ -282,6 +327,7 @@ function setPeriodNavigation(){
  document.querySelector("#sidebarStatus").textContent=canEdit?"Edição do período habilitada":canManage?"Gestão dos períodos":"Consulta do horário oficial";
  const backup=document.querySelector("#backupBtn");backup.disabled=!canEdit;backup.hidden=!canEdit;
  document.querySelectorAll("#navigation [data-view]").forEach(b=>b.hidden=!allowedView(b.dataset.view));
+ syncNavGroups(true);
  const bar=document.querySelector("#periodBar"),sel=document.querySelector("#periodSelector");
  bar.hidden=!periodIndexReady||!periods.length;
  sel.innerHTML=periods.map(p=>`<option value="${escapeAttr(p.id)}" ${p.id===activePeriod?.id?"selected":""}>${escapeHtml(p.name)}</option>`).join("");
@@ -291,9 +337,9 @@ function setPeriodNavigation(){
 function goView(view){
  if(!allowedView(view))return;
  if(["personal","requests"].includes(current)&&!["personal","requests"].includes(view))stopPersonalWatch();
- if(current==="requests"&&view!=="requests")stopRequestWatch();
- current=view;
- if(view==="history")loadHistory();else if(view==="academic")loadAcademic();else if(view==="personal")watchPersonal();else if(view==="daily"){render();loadDailyHistory();}else if(view==="requests"){watchRequests();watchPersonal();}else render();
+ if(["requests","dashboard"].includes(current)&&!["requests","dashboard"].includes(view))stopRequestWatch();
+ current=view;syncNavGroups(true);
+ if(view==="history")loadHistory();else if(view==="academic")loadAcademic();else if(view==="personal")watchPersonal();else if(view==="daily"){render();loadDailyHistory();}else if(view==="requests"){watchRequests();watchPersonal();}else if(view==="dashboard"){render();watchRequests();}else render();
 }
 function sortedPeriods(docs){
  return docs.map(s=>({id:s.id,...s.data()})).sort((a,b)=>(b.startDate||"").localeCompare(a.startDate||"")||String(b.name).localeCompare(String(a.name),"pt-BR",{numeric:true}));
@@ -365,9 +411,9 @@ async function selectPeriod(key,view=null){
    for(const k of ["teachers","classes","subjects","slots","days","lessons","spaces"])if(!Array.isArray(state[k]))throw new Error("Dados acadêmicos inválidos.");
   }
   activePeriod=p;publicationPeriod=p.name;canEdit=canManage&&p.status==="aberto";
-  current=view&&allowedView(view)?view:canEdit?"dashboard":"official";
+  current=view&&allowedView(view)?view:canManage?"dashboard":"official";
   busy=false;setPeriodNavigation();setSaveState(canManage?"● Período sincronizado":"● Consultando publicação...");
-  render();watchOfficial();if(current==="history")loadHistory();else if(current==="academic")loadAcademic();else if(current==="personal")watchPersonal();else if(current==="daily")loadDailyHistory();else if(current==="requests"){watchRequests();watchPersonal();}
+  render();watchOfficial();if(current==="history")loadHistory();else if(current==="academic")loadAcademic();else if(current==="personal")watchPersonal();else if(current==="daily")loadDailyHistory();else if(current==="requests"){watchRequests();watchPersonal();}else if(current==="dashboard")watchRequests();
  }catch(error){
   if(serial!==loadSerial||session!==sessionSerial)return;
   state=defaults();activePeriod=null;canEdit=false;busy=false;current=canManage?"periods":"official";
@@ -394,8 +440,8 @@ function watchRequests(){
  const valid=()=>token===requestToken&&session===sessionSerial&&serial===loadSerial;
  try{
   requestStop=portal.watchRequests(activeInstitution.id,activePeriod.id,canManage,rows=>{
-   if(!valid())return;requestRows=rows||[];requestConnection=rows?"ready":"loading";requestError="";if(current==="requests")render();
-  },error=>{if(!valid())return;requestRows=[];requestConnection="error";requestError=requestErrorMessage(error);console.warn(error);if(current==="requests")render();});
+   if(!valid())return;requestRows=rows||[];requestConnection=rows?"ready":"loading";requestError="";if(current==="requests"||current==="dashboard")render();
+  },error=>{if(!valid())return;requestRows=[];requestConnection="error";requestError=requestErrorMessage(error);console.warn(error);if(current==="requests"||current==="dashboard")render();});
  }catch(error){if(valid()){requestConnection="error";requestError=requestErrorMessage(error);console.warn(error);render();}}
 }
 function bindRequests(){
@@ -468,14 +514,14 @@ function watchDaily(revision){
   dailyStop=portal.watchDaily(activeInstitution.id,activePeriod.id,revision,events=>{
    if(!valid())return;
    dailyEvents=events||[];dailyConnection=events?"ready":"loading";
-   if(current==="daily"||current==="personal"||current==="requests")render();
+   if(["daily","personal","requests","dashboard"].includes(current))render();
    if(events&&current==="daily"&&canManage&&dailyHistoryId===revision&&dailyHistoryConnection!=="loading"&&dailyHistoryData?.events?.length!==events.length&&!busy)loadDailyHistory(revision);
   },error=>{
    if(!valid())return;dailyEvents=[];dailyConnection="error";
-   if(current==="daily"||current==="personal"||current==="requests")render();
+   if(["daily","personal","requests","dashboard"].includes(current))render();
    console.warn("Diário indisponível:",error);
   });
- }catch(error){if(valid()){dailyEvents=[];dailyConnection="error";console.warn(error);}}
+ }catch(error){if(valid()){dailyEvents=[];dailyConnection="error";console.warn(error);if(current==="dashboard")render();}}
 }
 async function loadDailyHistory(preferred=null){
  if(!activePeriod||!canManage||current!=="daily")return;
@@ -773,8 +819,11 @@ function render() {
   if (!activeInstitution || busy) return;
   if(!allowedView(current))current=canManage?"periods":"official";
   document.querySelector("#pageTitle").textContent = titles[current];
-  document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===current));
-  root.innerHTML = current==="requests"?renderRequests({period:activePeriod,publication:officialPublication,publicationConnection,dailyConnection,events:dailyEvents,link:personalLinks[0],linkConnection:personalConnection,rows:requestRows,connection:requestConnection,errorDetail:requestError,form:requestForm,filter:requestFilter,manager:canManage,writable:canReviewRequests(),teacher:!canManage&&personalRole()==="professor",focused:entryRequest,canSubmit:canSubmitRequest()}):current==="daily"?renderDaily({inst:activeInstitution.name,p:activePeriod,publication:officialPublication,connection:publicationConnection==="ready"?dailyConnection:publicationConnection,events:dailyEvents,date:dailyDate,mode:dailyMode,id:dailyFilter,form:dailyForm,draft:state,manager:canManage,writable:canWriteDaily(),logo:institutionLogo,history:dailyHistoryData,historyRevisions:dailyHistoryRevisions,historyId:dailyHistoryId,historyConnection:dailyHistoryConnection,historyType:dailyHistoryType}):current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),officialPublication,publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage,{connection:dailyConnection,events:dailyEvents,date:dailyDate}):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
+  document.querySelectorAll(".nav-link").forEach(b=>{
+    b.classList.toggle("active",b.dataset.view===current);
+    if(b.dataset.view&&b.setAttribute){if(b.dataset.view===current)b.setAttribute("aria-current","page");else b.removeAttribute?.("aria-current");}
+  });syncNavGroups();
+  root.innerHTML = current==="dashboard"?renderManagerDashboard({metrics:currentMetrics(),institution:activeInstitution.name,logo:institutionLogo,editable:canEdit,selected:managerDetail,printing:managerPrinting}):current==="requests"?renderRequests({period:activePeriod,publication:officialPublication,publicationConnection,dailyConnection,events:dailyEvents,link:personalLinks[0],linkConnection:personalConnection,rows:requestRows,connection:requestConnection,errorDetail:requestError,form:requestForm,filter:requestFilter,manager:canManage,writable:canReviewRequests(),teacher:!canManage&&personalRole()==="professor",focused:entryRequest,canSubmit:canSubmitRequest()}):current==="daily"?renderDaily({inst:activeInstitution.name,p:activePeriod,publication:officialPublication,connection:publicationConnection==="ready"?dailyConnection:publicationConnection,events:dailyEvents,date:dailyDate,mode:dailyMode,id:dailyFilter,form:dailyForm,draft:state,manager:canManage,writable:canWriteDaily(),logo:institutionLogo,history:dailyHistoryData,historyRevisions:dailyHistoryRevisions,historyId:dailyHistoryId,historyConnection:dailyHistoryConnection,historyType:dailyHistoryType}):current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),officialPublication,publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage,{connection:dailyConnection,events:dailyEvents,date:dailyDate}):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
     (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):
     current==="consultation"?renderConsultation(state,activeInstitution.name+" — "+(activePeriod?.name||"")+" — RASCUNHO (não oficial)",consultationFilters,false,institutionLogo):
     current==="spaces"?renderSpaces(state,canEdit):
@@ -816,6 +865,8 @@ function bindCommon(){
 root.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if(!b||busy||!activeInstitution)return;
+  if(b.dataset.manager||b.dataset.managerDetail){managerAction(b.dataset.managerDetail||b.dataset.manager);return;}
+  if(b.dataset.view){goView(b.dataset.view);return;}
   if(b.dataset.request){requestAction(b.dataset.request,b.dataset.id);return;}
   if(b.dataset.daily){dailyAction(b.dataset.daily,b.dataset.id);return;}
   if(b.dataset.academic){academicAction(b.dataset.academic,b.dataset.id);return;}
@@ -824,8 +875,7 @@ root.addEventListener("click",e=>{
   if(b.dataset.period){periodAction(b.dataset.period,b.dataset.id);return;}
   if(current==="history"&&canManage&&historyConnection==="ready"&&historyRows.length&&b.dataset.report==="print"){window.print();return;}
   if(!canEdit){if(current==="official"&&b.dataset.report==="print"&&publicationConnection==="ready"&&officialPublication?.status==="publicado")window.print();return;}
-  if(b.dataset.view){goView(b.dataset.view);}
-  else if(b.dataset.space)spaceAction(b.dataset.space,b.dataset.id);
+  if(b.dataset.space)spaceAction(b.dataset.space,b.dataset.id);
   else if(b.dataset.report){if(b.dataset.report==="print")window.print();else if(b.dataset.report==="csv")download("saberia-carga-docente.csv",reportCSV(state),"text/csv;charset=utf-8");}
   else if(b.dataset.importTeacher)teacherImportAction(b.dataset.importTeacher);
   else if(b.dataset.plan)planningAction(b.dataset.plan,b.dataset.index);
@@ -1248,7 +1298,11 @@ async function importBackup(){
   }catch(error){toast(`Não foi possível restaurar o backup: ${error.message}`,"error")}
 }
 
-document.querySelector("#navigation").addEventListener("click",e=>{const b=e.target.closest("[data-view]");if(b&&!busy&&activeInstitution&&allowedView(b.dataset.view)){goView(b.dataset.view);document.querySelector("#sidebar").classList.remove("open")}});
+document.querySelector("#navigation").addEventListener("click",e=>{
+ const toggle=e.target.closest("[data-nav-group]");
+ if(toggle){if(canManage&&!busy&&activeInstitution){navOpenGroup=navOpenGroup===toggle.dataset.navGroup?"":toggle.dataset.navGroup;syncNavGroups();}return;}
+ const b=e.target.closest("[data-view]");if(b&&!busy&&activeInstitution&&allowedView(b.dataset.view)){goView(b.dataset.view);document.querySelector("#sidebar").classList.remove("open")}
+});
 document.querySelector("#mobileMenu").onclick=()=>document.querySelector("#sidebar").classList.toggle("open");
 document.querySelector("#backupBtn").onclick=()=>action("export");
 dialog.querySelectorAll("[data-close-dialog]").forEach(b=>b.onclick=()=>{if(!busy)dialog.close()});
