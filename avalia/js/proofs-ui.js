@@ -1,7 +1,8 @@
+import {contentHTML} from './math-content.js?v=5.1';
 import {esc} from './model.js?v=2.0';
 import {Q_TYPES,Q_DIFFICULTIES,cleanQuestionFilters,filterQuestions,questionDisciplines,safeQuestionImage} from './questions-model.js?v=3.1';
 import {MAX_PROOF_QUESTIONS,scoreUnits,pointsText,distributePoints,drawQuestions,readProof,snapshotQuestion} from './proofs-model.js?v=4.0';
-import {proofMarkup,openProofPrint} from './proofs-print.js?v=4.1';
+import {proofMarkup,openProofPrint} from './proofs-print.js?v=5.1';
 const $=id=>document.getElementById(id);
 const clip=(s,n=180)=>String(s??'').length>n?String(s).slice(0,n-1)+'…':String(s??'');
 const btn=(a,label,id='',disabled=false,kind='secondary')=>'<button type="button" class="btn small '+kind+'" data-p="'+a+'"'+(id?' data-id="'+esc(id)+'"':'')+(disabled?' disabled data-p-disabled':'')+'>'+esc(label)+'</button>';
@@ -122,7 +123,7 @@ export function createProofUI({root,bridge,getContext,getUid,getEvaluations,getB
  }
  function renderSelected(){
   const custom=el.pointMode.value==='custom';
-  $('pSelected').innerHTML=selected.length?selected.map(({q,points},i)=>'<article class="p-selected-row"><div class="p-order">'+(i+1)+'</div><div class="p-selected-copy"><strong>'+esc(clip(q.statement,125))+'</strong><small>'+esc(q.discipline)+' · '+esc(Q_TYPES[q.type])+'</small></div><label class="p-point-input">Pontos<input type="number" min=".01" max="10000" step=".01" aria-label="Pontos questão '+(i+1)+'" data-p-point="'+i+'" value="'+esc(points)+'" '+(!custom?'readonly':'')+'></label><div class="actions">'+btn('up','↑',String(i),i===0)+btn('down','↓',String(i),i===selected.length-1)+btn('remove','Remover',String(i))+'</div></article>').join(''):'<div class="empty"><p>Nenhuma questão selecionada.</p></div>';
+  $('pSelected').innerHTML=selected.length?selected.map(({q,points},i)=>'<article class="p-selected-row"><div class="p-order">'+(i+1)+'</div><div class="p-selected-copy"><strong>'+contentHTML(q.statement,125)+'</strong><small>'+esc(q.discipline)+' · '+esc(Q_TYPES[q.type])+'</small></div><label class="p-point-input">Pontos<input type="number" min=".01" max="10000" step=".01" aria-label="Pontos questão '+(i+1)+'" data-p-point="'+i+'" value="'+esc(points)+'" '+(!custom?'readonly':'')+'></label><div class="actions">'+btn('up','↑',String(i),i===0)+btn('down','↓',String(i),i===selected.length-1)+btn('remove','Remover',String(i))+'</div></article>').join(''):'<div class="empty"><p>Nenhuma questão selecionada.</p></div>';
   totals();
  }
  function eligible(){
@@ -133,7 +134,7 @@ export function createProofUI({root,bridge,getContext,getUid,getEvaluations,getB
   if(bankLoading){list.innerHTML='<div class="loading">Consultando questões autorizadas…</div>';$('pBankCount').textContent='';return;}
   const items=eligible(),per=10,maxPage=Math.max(0,Math.ceil(items.length/per)-1);page=Math.min(page,maxPage);
   $('pBankCount').textContent=items.length+' questão(ões) disponível(is) para seleção e sorteio';
-  list.innerHTML=(items.length?items.slice(page*per,(page+1)*per).map(q=>'<article class="p-bank-row"><div><strong>'+esc(clip(q.statement,170))+'</strong><small>'+esc(q.discipline)+' · '+esc(Q_TYPES[q.type])+' · '+esc(Q_DIFFICULTIES[q.difficulty])+(q.visibility==='institucional'?' · Institucional':' · Pessoal')+'</small></div><div class="actions">'+btn('inspect','Ver',q.id)+btn('add','Adicionar',q.id,selected.length>=MAX_PROOF_QUESTIONS,'primary')+'</div></article>').join(''):'<div class="empty"><p>Nenhuma questão disponível para esses critérios.</p></div>')+(maxPage?'<div class="p-page">'+btn('prev','←', '',page===0)+'<span>Página '+(page+1)+' de '+(maxPage+1)+'</span>'+btn('next','→','',page===maxPage)+'</div>':'');
+  list.innerHTML=(items.length?items.slice(page*per,(page+1)*per).map(q=>'<article class="p-bank-row"><div><strong>'+contentHTML(q.statement,170)+'</strong><small>'+esc(q.discipline)+' · '+esc(Q_TYPES[q.type])+' · '+esc(Q_DIFFICULTIES[q.difficulty])+(q.visibility==='institucional'?' · Institucional':' · Pessoal')+'</small></div><div class="actions">'+btn('inspect','Ver',q.id)+btn('add','Adicionar',q.id,selected.length>=MAX_PROOF_QUESTIONS,'primary')+'</div></article>').join(''):'<div class="empty"><p>Nenhuma questão disponível para esses critérios.</p></div>')+(maxPage?'<div class="p-page">'+btn('prev','←', '',page===0)+'<span>Página '+(page+1)+' de '+(maxPage+1)+'</span>'+btn('next','→','',page===maxPage)+'</div>':'');
  }
  function choose(q){
   if(selected.length>=MAX_PROOF_QUESTIONS||selected.some(x=>x.q.id===q.id))return;
@@ -169,7 +170,7 @@ export function createProofUI({root,bridge,getContext,getUid,getEvaluations,getB
   const a=b.dataset.p,i=Number(b.dataset.id),q=bank.find(x=>x.id===b.dataset.id);
   if(a==='add'&&q){try{choose(q);afterChange();}catch(err){showError(errorText(err));}}
   if(a==='inspect'&&q){
-   const d=$('pInspect');$('pInspectBody').innerHTML='<h3>'+esc(q.discipline)+'</h3><p class="p-inspect-statement">'+esc(q.statement)+'</p>'+(safeQuestionImage(q.imageData)?'<img class="q-preview-image" src="'+esc(q.imageData)+'" alt="'+esc(q.imageAlt)+'">':'')+(q.options||[]).map((v,j)=>'<p>'+String.fromCharCode(65+j)+') '+esc(v)+(j===q.correctIndex?' — correta':'')+'</p>').join('')+(q.expectedAnswer?'<p><b>Resposta esperada:</b> '+esc(q.expectedAnswer)+'</p>':'');d.showModal();
+   const d=$('pInspect');$('pInspectBody').innerHTML='<h3>'+esc(q.discipline)+'</h3><p class="p-inspect-statement">'+contentHTML(q.statement)+'</p>'+(safeQuestionImage(q.imageData)?'<img class="q-preview-image" src="'+esc(q.imageData)+'" alt="'+esc(q.imageAlt)+'">':'')+(q.options||[]).map((v,j)=>'<p>'+String.fromCharCode(65+j)+') '+contentHTML(v)+(j===q.correctIndex?' — correta':'')+'</p>').join('')+(q.expectedAnswer?'<p><b>Resposta esperada:</b> '+contentHTML(q.expectedAnswer)+'</p>':'');d.showModal();
   }
   if(a==='remove'&&selected[i]){selected.splice(i,1);afterChange();}
   if(a==='up'&&i>0&&selected[i]){[selected[i-1],selected[i]]=[selected[i],selected[i-1]];afterChange();}

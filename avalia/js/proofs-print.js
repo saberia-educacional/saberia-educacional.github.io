@@ -1,11 +1,12 @@
+import {contentHTML,hasRich,mathCSS} from './math-content.js?v=5.1';
 import {esc} from './model.js?v=2.0';
 import {safeQuestionImage} from './questions-model.js?v=3.1';
 import {readProof,orderedQuestions,answerFor,pointsText} from './proofs-model.js?v=4.0';
 import {dateBR} from './planning.js?v=2.0';
 const safeLogo=v=>typeof v==='string'&&v.length<=180000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v)?v:'';
-const lines=s=>esc(s).replace(/\r?\n/g,'<br>');
+const lines=s=>contentHTML(s);
 function optionMarkup(options){
- const compact=options.length>=3&&options.every(v=>typeof v==='string'&&v.trim().length<=45&&!/[\r\n]/.test(v));
+ const compact=options.length>=3&&options.every(v=>typeof v==='string'&&v.trim().length<=45&&!/[\r\n]/.test(v)&&!hasRich(v));
  const perRow=compact?2:1,rows=[];
  for(let start=0;start<options.length;start+=perRow){
   rows.push('<div class="exam-option-row">'+options.slice(start,start+perRow).map((v,i)=>'<div class="exam-option"><strong>'+String.fromCharCode(65+start+i)+')</strong><span>'+lines(v)+'</span></div>').join('')+'</div>');
@@ -16,9 +17,9 @@ function shortQuestion(q){
  // Only genuinely small objective questions should stay together. Larger
  // items must be allowed to continue on the next page when needed.
  return q.type!=='discursiva'&&!q.imageData&&q.statement.length<=280
-   &&q.statement.split(/\r?\n/).length<=3
+   &&q.statement.split(/\r?\n/).length<=3&&!hasRich(q.statement)
    &&q.displayOptions.reduce((n,v)=>n+v.length,0)<=150
-   &&q.displayOptions.every(v=>!/[\r\n]/.test(v))
+   &&q.displayOptions.every(v=>!/[\r\n]/.test(v)&&!hasRich(v))
    &&(q.source||'').length<=70;
 }
 export function proofMarkup(record,formIndex,key,branding){
@@ -32,7 +33,7 @@ export function proofMarkup(record,formIndex,key,branding){
  const identification=key?'':'<div class="exam-identification"><div>Nome: <span></span></div><div class="exam-ident-row"><div>Turma: <span></span></div><div>Nº/Matrícula: <span></span></div><div>Nota: <span></span></div></div></div>';
  const intro=key?'<p class="exam-key-note">Material de uso docente. Questões discursivas devem ser corrigidas de acordo com a resposta esperada.</p>':(p.instructions?'<div class="exam-instructions"><b>Orientações</b><p>'+lines(p.instructions)+'</p></div>':'');
  const body=qs.map(q=>{
-  if(key)return '<article class="exam-question key-item'+(String(answerFor(q)).length+(q.explanation||'').length<=350&&!/[\r\n]/.test(String(answerFor(q))+(q.explanation||''))?' exam-question-short':'')+'"><div class="exam-q-title"><strong>Questão '+q.number+'</strong><span>'+pointsText(q.points)+' ponto(s)</span></div><p class="exam-answer">'+lines(answerFor(q))+'</p>'+(q.explanation?'<p><b>Comentário:</b> '+lines(q.explanation)+'</p>':'')+'</article>';
+  if(key)return '<article class="exam-question key-item'+(String(answerFor(q)).length+(q.explanation||'').length<=350&&!/[\r\n]/.test(String(answerFor(q))+(q.explanation||''))&&!hasRich(answerFor(q))&&!hasRich(q.explanation)?' exam-question-short':'')+'"><div class="exam-q-title"><strong>Questão '+q.number+'</strong><span>'+pointsText(q.points)+' ponto(s)</span></div><p class="exam-answer">'+lines(answerFor(q))+'</p>'+(q.explanation?'<p><b>Comentário:</b> '+lines(q.explanation)+'</p>':'')+'</article>';
   const image=safeQuestionImage(q.imageData);
   const answer=q.type==='discursiva'?'<div class="exam-lines">'+Array.from({length:p.responseLines},()=>'<div></div>').join('')+'</div>':q.type==='vf'?'<div class="exam-vf">(&nbsp;&nbsp;) Verdadeiro &nbsp;&nbsp;&nbsp; (&nbsp;&nbsp;) Falso</div>':optionMarkup(q.displayOptions);
   return '<article class="exam-question'+(shortQuestion(q)?' exam-question-short':'')+'"><div class="exam-q-title"><strong>Questão '+q.number+'</strong>'+(p.showPoints?'<span>'+pointsText(q.points)+' ponto(s)</span>':'')+'</div><p class="exam-statement">'+lines(q.statement)+'</p>'+(image?'<figure><img src="'+esc(image)+'" alt="'+esc(q.imageAlt)+'"></figure>':'')+(q.source?'<p class="exam-source">Fonte: '+esc(q.source)+'</p>':'')+answer+'</article>';
@@ -40,6 +41,7 @@ export function proofMarkup(record,formIndex,key,branding){
  return '<section class="exam-sheet">'+head+meta+identification+intro+body+'</section>';
 }
 export const proofPaperCSS=`
+${mathCSS}
 .exam-sheet{box-sizing:border-box;width:100%;font:11pt/1.28 Arial,sans-serif;color:#151922;background:white;padding:10mm 12mm;max-width:210mm;margin:10px auto;box-shadow:0 1px 10px #0002;overflow-wrap:anywhere;text-align:left}
 .exam-head{display:grid;grid-template-columns:30mm minmax(0,1fr) 30mm;align-items:center;gap:2.5mm;text-align:center;border-bottom:1.5px solid #26384e;padding-bottom:2mm;margin-bottom:1.8mm}
 .exam-head strong{font-size:10pt;line-height:1.2}

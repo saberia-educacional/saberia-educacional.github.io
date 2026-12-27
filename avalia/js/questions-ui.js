@@ -1,3 +1,5 @@
+import {contentHTML} from './math-content.js?v=5.1';
+import {mountMathEditor} from './math-editor.js?v=5.1';
 import {esc} from './model.js?v=2.0';
 import {Q_TYPES,Q_DIFFICULTIES,Q_VISIBILITY,Q_MAX_IMAGE_BYTES,safeQuestionImage,optionLetter,cleanQuestionFilters,normalizeQuestion,canManageQuestion,questionAnswer,filterQuestions,questionDisciplines} from './questions-model.js?v=3.1';
 const $=id=>document.getElementById(id);
@@ -13,6 +15,7 @@ const questionError=e=>{
 };
 export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=()=>[],isActive,toast}){
  const ed=$('questionEditor'),form=$('questionForm'),detail=$('questionDetails');
+ const math=mountMathEditor(form,ed);
  let items=null,error='',loading=false,token=0,filters=cleanQuestionFilters(),tab='all',editing=null,imageData='',fileSeq=0,imageLoading=false,saving=false;
  const current=()=>getContext();
  const active=()=>isActive()&&!!current();
@@ -24,7 +27,7 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
   if(ed.open)ed.close();if(detail.open)detail.close();
   form.reset();for(const x of form.querySelectorAll('input,select,textarea,button'))x.disabled=false;
   for(let i=0;i<5;i++)$('qOption'+i).value='';
-  $('qImagePreview').removeAttribute('src');$('qImagePreview').hidden=true;$('qImageFile').value='';$('qDetailsBody').replaceChildren();hideError();$('qSaveFeedback').textContent='';
+  $('qImagePreview').removeAttribute('src');$('qImagePreview').hidden=true;$('qImageFile').value='';$('qDetailsBody').replaceChildren();hideError();$('qSaveFeedback').textContent='';math.reset();
  }
  function button(action,label,id='',disabled=false,style='secondary'){return '<button class="btn small '+style+'" data-q="'+action+'"'+(id?' data-id="'+esc(id)+'"':'')+(disabled?' disabled':'')+'>'+esc(label)+'</button>';}
  function show(){
@@ -73,7 +76,7 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
   const cards=results.map(q=>{
    const own=q.createdBy===uid,manage=manageable(q),image=safeQuestionImage(q.imageData);
    const buttons=button('details','Ver questão',q.id)+button('copy','Duplicar',q.id)+(manage?(q.archived?button('restore','Restaurar',q.id):button('edit','Editar',q.id)+button('archive','Arquivar',q.id,false,'danger')):'');
-   return '<article class="q-card"><div class="q-card-head"><span class="pill q-type">'+esc(Q_TYPES[q.type]||q.type)+'</span><span class="pill q-difficulty '+esc(q.difficulty)+'">'+esc(Q_DIFFICULTIES[q.difficulty]||q.difficulty)+'</span><span class="pill q-visibility">'+(q.visibility==='institucional'?'Institucional':'Privada')+'</span></div><button class="text-button q-statement" data-q="details" data-id="'+esc(q.id)+'">'+esc(clip(q.statement,280))+'</button><div class="q-meta"><strong>'+esc(q.discipline)+'</strong>'+(q.topic?' · '+esc(q.topic):'')+(q.stage?' · '+esc(q.stage):'')+(q.grade?' · '+esc(q.grade):'')+'</div>'+(q.skill?'<p class="q-skill">'+esc(clip(q.skill,180))+'</p>':'')+'<p class="muted">'+esc(q.authorName)+(own?' · Minha autoria':'')+(image?' · Com imagem':'')+'</p><div class="actions">'+buttons+'</div></article>';
+   return '<article class="q-card"><div class="q-card-head"><span class="pill q-type">'+esc(Q_TYPES[q.type]||q.type)+'</span><span class="pill q-difficulty '+esc(q.difficulty)+'">'+esc(Q_DIFFICULTIES[q.difficulty]||q.difficulty)+'</span><span class="pill q-visibility">'+(q.visibility==='institucional'?'Institucional':'Privada')+'</span></div><button class="text-button q-statement" data-q="details" data-id="'+esc(q.id)+'">'+contentHTML(q.statement,280)+'</button><div class="q-meta"><strong>'+esc(q.discipline)+'</strong>'+(q.topic?' · '+esc(q.topic):'')+(q.stage?' · '+esc(q.stage):'')+(q.grade?' · '+esc(q.grade):'')+'</div>'+(q.skill?'<p class="q-skill">'+esc(clip(q.skill,180))+'</p>':'')+'<p class="muted">'+esc(q.authorName)+(own?' · Minha autoria':'')+(image?' · Com imagem':'')+'</p><div class="actions">'+buttons+'</div></article>';
   });
   $('qList').innerHTML='<p class="muted q-count">'+results.length+' questão(ões) encontrada(s)</p>'+(cards.length?'<div class="q-grid">'+cards.join('')+'</div>':'<div class="panel empty"><h3>Nenhuma questão encontrada</h3><p>'+(tab==='archived'?'Nenhuma questão arquivada para esta consulta.':'Cadastre uma questão ou altere os filtros.')+'</p></div>');
  }
@@ -91,7 +94,7 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
   $('qCorrectLabel').hidden=!objective;$('qCorrect').required=objective;$('qCorrect').disabled=!objective;
   $('qCorrect').innerHTML='<option value="">Selecione a resposta correta</option>'+(type==='multipla'?Array.from({length:count},(_,i)=>'<option value="'+i+'">Alternativa '+optionLetter(i)+'</option>').join(''):type==='vf'?'<option value="0">Verdadeiro</option><option value="1">Falso</option>':'');
   $('qCorrect').value=old!==''&&Number(old)<(type==='vf'?2:count)?old:'';
-  $('qExpectedLabel').hidden=objective;$('qExpected').disabled=objective;$('qExpected').required=!objective;
+  $('qExpectedLabel').hidden=objective;$('qExpected').disabled=objective;$('qExpected').required=!objective;math.sync();
  }
  function syncImage(){
   const img=$('qImagePreview'),has=!!imageData;
@@ -115,13 +118,13 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
   const suggestions=questionDisciplines([...(items||[]),...getDisciplines().map(discipline=>({discipline}))]);
   $('qDisciplineSuggestions').innerHTML=suggestions.map(x=>'<option value="'+esc(x)+'">').join('');
   imageData=safeQuestionImage(src.imageData);syncImage();
-  ed.showModal();
+  math.sync();ed.showModal();
  }
  function showDetails(q){
   if(!active())return;
-  const image=safeQuestionImage(q.imageData),answers=q.type==='discursiva'?'':('<div class="q-detail-options">'+(q.options||[]).map((v,i)=>'<div class="q-detail-option '+(i===q.correctIndex?'correct':'')+'"><strong>'+esc(q.type==='multipla'?optionLetter(i)+')':'•')+'</strong><span>'+esc(v)+'</span>'+(i===q.correctIndex?'<span class="q-correct-label">Gabarito</span>':'')+'</div>').join('')+'</div>');
+  const image=safeQuestionImage(q.imageData),answers=q.type==='discursiva'?'':('<div class="q-detail-options">'+(q.options||[]).map((v,i)=>'<div class="q-detail-option '+(i===q.correctIndex?'correct':'')+'"><strong>'+esc(q.type==='multipla'?optionLetter(i)+')':'•')+'</strong><span>'+contentHTML(v)+'</span>'+(i===q.correctIndex?'<span class="q-correct-label">Gabarito</span>':'')+'</div>').join('')+'</div>');
   const vals=[['Disciplina / área',q.discipline],['Conteúdo',q.topic],['Etapa',q.stage],['Ano / série',q.grade],['Habilidade / competência',q.skill],['Palavras-chave',q.keywords],['Fonte / referência',q.source],['Autor(a)',q.authorName],['Criada em',stamp(q.createdAt)],['Última alteração',stamp(q.updatedAt)],['Versão',q.version]];
-  $('qDetailsBody').innerHTML='<div class="q-card-head"><span class="pill q-type">'+esc(Q_TYPES[q.type])+'</span><span class="pill q-difficulty '+esc(q.difficulty)+'">'+esc(Q_DIFFICULTIES[q.difficulty])+'</span><span class="pill">'+esc(Q_VISIBILITY[q.visibility])+'</span>'+(q.archived?'<span class="pill">Arquivada</span>':'')+'</div><div class="q-stem">'+esc(q.statement)+'</div>'+(image?'<figure class="q-figure"><img src="'+esc(image)+'" alt="'+esc(q.imageAlt)+'"><figcaption>'+esc(q.imageAlt)+'</figcaption></figure>':'')+answers+'<section class="q-answer"><h3>'+(q.type==='discursiva'?'Resposta esperada / critérios':'Gabarito')+'</h3><p>'+esc(questionAnswer(q))+'</p></section>'+(q.explanation?'<section class="q-explanation"><h3>Resolução / comentário</h3><p>'+esc(q.explanation)+'</p></section>':'')+'<div class="detail-grid q-detail-meta">'+vals.filter(([,v])=>v!==''&&v!=null).map(([a,b])=>'<div><small>'+esc(a)+'</small><p>'+esc(b)+'</p></div>').join('')+'</div>';
+  $('qDetailsBody').innerHTML='<div class="q-card-head"><span class="pill q-type">'+esc(Q_TYPES[q.type])+'</span><span class="pill q-difficulty '+esc(q.difficulty)+'">'+esc(Q_DIFFICULTIES[q.difficulty])+'</span><span class="pill">'+esc(Q_VISIBILITY[q.visibility])+'</span>'+(q.archived?'<span class="pill">Arquivada</span>':'')+'</div><div class="q-stem">'+contentHTML(q.statement)+'</div>'+(image?'<figure class="q-figure"><img src="'+esc(image)+'" alt="'+esc(q.imageAlt)+'"><figcaption>'+esc(q.imageAlt)+'</figcaption></figure>':'')+answers+'<section class="q-answer"><h3>'+(q.type==='discursiva'?'Resposta esperada / critérios':'Gabarito')+'</h3><p>'+contentHTML(questionAnswer(q))+'</p></section>'+(q.explanation?'<section class="q-explanation"><h3>Resolução / comentário</h3><p>'+contentHTML(q.explanation)+'</p></section>':'')+'<div class="detail-grid q-detail-meta">'+vals.filter(([,v])=>v!==''&&v!=null).map(([a,b])=>'<div><small>'+esc(a)+'</small><p>'+esc(b)+'</p></div>').join('')+'</div>';
   detail.showModal();
  }
  async function archive(q,archived){
@@ -154,7 +157,7 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
   const c=current(),ticket=token;hideError();
   const input=Object.fromEntries(new FormData(form));input.visibility=form.elements.visibility.value;input.imageData=imageData;
   input.options=$('qType').value==='multipla'?Array.from({length:Number($('qOptionCount').value)},(_,i)=>$('qOption'+i).value):[];
-  try{normalizeQuestion(input);}catch(err){formError(err);return;}
+  try{math.validate(editing);normalizeQuestion(input);}catch(err){formError(err);return;}
   saving=true;$('qSaveFeedback').textContent='Salvando no Firestore…';
   for(const x of form.querySelectorAll('input,select,textarea,button'))x.disabled=true;
   try{
@@ -167,7 +170,7 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
   }
  };
  ed.addEventListener('cancel',e=>{if(saving)e.preventDefault();});
- ed.addEventListener('close',()=>{++fileSeq;imageLoading=false;});
+ ed.addEventListener('close',()=>{++fileSeq;imageLoading=false;math.reset();});
  form.querySelectorAll('[data-q-close]').forEach(b=>b.onclick=()=>{if(!saving){++fileSeq;imageLoading=false;ed.close();}});
  $('qDetailsClose').onclick=()=>detail.close();
  root.addEventListener('click',async e=>{

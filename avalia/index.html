@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SABERIA | Avalia+</title>
-<link rel="stylesheet" href="css/style.css?v=5.0">
+<link rel="stylesheet" href="css/style.css?v=5.1">
 </head>
 <body>
 <section id="gate" class="gate">
@@ -28,7 +28,7 @@
    <button class="nav future" disabled>Relatórios</button>
   </nav>
   <button class="nav back" id="backBtn"><span aria-hidden="true">←</span> Voltar ao SABERIA</button>
-  <small class="sidebar-footer">AVALIA+ · V5.0</small>
+  <small class="sidebar-footer">AVALIA+ · V5.1</small>
  </aside>
  <main class="main">
   <header class="topbar">
@@ -82,27 +82,39 @@
     <label>Ano / série / módulo<input name="grade" maxlength="100"></label>
     <label>Habilidade / competência<input name="skill" maxlength="300" placeholder="Código BNCC ou descrição"></label>
     <label class="full">Palavras-chave<input name="keywords" maxlength="240" placeholder="Separe por vírgulas"></label>
-    <label class="full">Enunciado<textarea name="statement" required maxlength="5000" rows="5" placeholder="Digite o enunciado da questão"></textarea></label>
+    <div class="full math-field"><label for="qStatement">Enunciado</label><div class="math-compose"><textarea name="statement" id="qStatement" data-math="Enunciado" required maxlength="5000" rows="5" placeholder="Digite o enunciado da questão"></textarea></div><p class="muted math-field-hint">Selecione um trecho para formatar ou insira uma equação. O resultado aparece na prévia.</p></div>
     <fieldset class="full q-image-field"><legend>Imagem opcional</legend><div class="q-image-actions"><input type="file" id="qImageFile" accept="image/png,image/jpeg,image/webp" aria-label="Selecionar imagem da questão"><button type="button" id="qRemoveImage" class="btn small secondary" hidden>Remover imagem</button></div><p class="muted">PNG, JPEG ou WebP, até 120 KB.</p><img id="qImagePreview" class="q-preview-image" alt="" hidden><label id="qImageAltLabel" hidden>Descrição da imagem<input name="imageAlt" id="qImageAlt" maxlength="300" placeholder="Descreva a figura para acessibilidade"></label></fieldset>
     <fieldset class="full" id="qMultiple"><legend>Alternativas</legend>
      <label class="q-count-label">Quantidade de alternativas<select id="qOptionCount"><option>2</option><option>3</option><option selected>4</option><option>5</option></select></label>
      <div class="q-options">
-      <label id="qOptionRow0"><span>A</span><textarea id="qOption0" maxlength="1000" rows="2" placeholder="Alternativa A"></textarea></label>
-      <label id="qOptionRow1"><span>B</span><textarea id="qOption1" maxlength="1000" rows="2" placeholder="Alternativa B"></textarea></label>
-      <label id="qOptionRow2"><span>C</span><textarea id="qOption2" maxlength="1000" rows="2" placeholder="Alternativa C"></textarea></label>
-      <label id="qOptionRow3"><span>D</span><textarea id="qOption3" maxlength="1000" rows="2" placeholder="Alternativa D"></textarea></label>
-      <label id="qOptionRow4"><span>E</span><textarea id="qOption4" maxlength="1000" rows="2" placeholder="Alternativa E"></textarea></label>
+      <div id="qOptionRow0" class="math-option-row"><label class="math-letter" for="qOption0">A</label><div class="math-compose"><textarea id="qOption0" data-math="Alternativa A" maxlength="1000" rows="2" placeholder="Alternativa A"></textarea></div></div>
+      <div id="qOptionRow1" class="math-option-row"><label class="math-letter" for="qOption1">B</label><div class="math-compose"><textarea id="qOption1" data-math="Alternativa B" maxlength="1000" rows="2" placeholder="Alternativa B"></textarea></div></div>
+      <div id="qOptionRow2" class="math-option-row"><label class="math-letter" for="qOption2">C</label><div class="math-compose"><textarea id="qOption2" data-math="Alternativa C" maxlength="1000" rows="2" placeholder="Alternativa C"></textarea></div></div>
+      <div id="qOptionRow3" class="math-option-row"><label class="math-letter" for="qOption3">D</label><div class="math-compose"><textarea id="qOption3" data-math="Alternativa D" maxlength="1000" rows="2" placeholder="Alternativa D"></textarea></div></div>
+      <div id="qOptionRow4" class="math-option-row"><label class="math-letter" for="qOption4">E</label><div class="math-compose"><textarea id="qOption4" data-math="Alternativa E" maxlength="1000" rows="2" placeholder="Alternativa E"></textarea></div></div>
      </div>
     </fieldset>
     <label class="full" id="qCorrectLabel">Gabarito correto<select name="correctIndex" id="qCorrect"></select></label>
-    <label class="full" id="qExpectedLabel" hidden>Resposta esperada / critérios de correção<textarea name="expectedAnswer" id="qExpected" maxlength="3000" rows="4"></textarea></label>
-    <label class="full">Resolução / comentário (opcional)<textarea name="explanation" maxlength="3000" rows="4"></textarea></label>
+    <div class="full math-field" id="qExpectedLabel" hidden><label for="qExpected">Resposta esperada / critérios de correção</label><div class="math-compose"><textarea name="expectedAnswer" id="qExpected" data-math="Resposta esperada / critérios" maxlength="3000" rows="4"></textarea></div></div>
+    <div class="full math-field"><label for="qExplanation">Resolução / comentário (opcional)</label><div class="math-compose"><textarea name="explanation" id="qExplanation" data-math="Resolução / comentário" maxlength="3000" rows="4"></textarea></div></div>
     <label class="full">Fonte / referência (opcional)<input name="source" maxlength="300" placeholder="Questão autoral ou referência do material utilizado"></label>
    </div>
    <p id="qFormError" class="error" role="alert" hidden></p>
   </div>
   <footer class="dialog-footer"><span id="qSaveFeedback" class="muted" role="status" aria-live="polite"></span><button type="button" class="btn secondary" data-q-close>Cancelar</button><button class="btn primary" id="qSave" type="submit">Salvar questão</button></footer>
  </form>
+</dialog>
+<dialog id="mathComposer" class="math-composer-dialog">
+ <header class="dialog-header"><div><small id="mathTargetLabel"></small><h2>Editor de equações</h2></div><button type="button" class="btn secondary" id="mathCancel">Cancelar</button></header>
+ <div class="dialog-body math-composer-body">
+  <div><h3>Modelos de equações</h3><p class="muted">Escolha um modelo e substitua os valores no campo abaixo.</p><div id="mathTemplates" class="math-templates"></div></div>
+  <div class="math-composer-tools"><label for="mathComposerSymbols">Símbolos especiais<select id="mathComposerSymbols"></select></label><label class="math-display-option"><input id="mathDisplay" type="checkbox"> Destacar equação em linha própria</label></div>
+  <label for="mathTex">Expressão (sintaxe LaTeX)<textarea id="mathTex" rows="4" maxlength="2000" placeholder="Ex.: \frac{a}{b} + \sqrt{x}"></textarea></label>
+  <p class="muted">Use chaves para agrupar expoentes e índices. Para editar uma equação existente, posicione o cursor dentro dela e abra o editor.</p>
+  <div class="math-live"><span class="math-preview-label">Prévia da equação</span><div id="mathComposerPreview" aria-live="polite"></div></div>
+  <p id="mathComposerMessage" class="math-field-warning" role="status"></p>
+ </div>
+ <footer class="dialog-footer"><button class="btn primary" type="button" id="mathInsert" disabled>Inserir equação</button></footer>
 </dialog>
 <dialog id="questionDetails" class="question-dialog"><header class="dialog-header"><h2>Visualizar questão</h2><button class="btn secondary" id="qDetailsClose">Fechar</button></header><div class="dialog-body" id="qDetailsBody"></div></dialog>
 <dialog id="proofEditor" class="proof-editor">
@@ -153,5 +165,5 @@
 <dialog id="pInspect" class="question-dialog"><header class="dialog-header"><h2>Questão do banco</h2><button class="btn secondary" type="button" id="pInspectClose">Fechar</button></header><div id="pInspectBody" class="dialog-body"></div></dialog>
 <dialog id="proofPreview" class="proof-preview"><header class="dialog-header"><div><small>VISUALIZAÇÃO E IMPRESSÃO</small><h2 id="pPreviewTitle"></h2></div><button class="btn secondary" type="button" id="pPreviewClose">Fechar</button></header><div class="p-preview-toolbar"><label>Versão<select id="pPreviewVersion"></select></label><label>Documento<select id="pPreviewKind"><option value="student">Prova do estudante</option><option value="key">Gabarito do professor</option></select></label><button class="btn primary" type="button" id="pPrintOne">Imprimir versão</button><button class="btn secondary" type="button" id="pPrintAll">Imprimir todas</button></div><p class="muted p-preview-note" id="pPreviewNotice"></p><div id="pPreviewPaper" class="p-preview-paper"></div></dialog>
 <script>if(window.top===window.self)window.location.replace(new URL('../?modulo=avalia',window.location.href).href);</script>
-<script type="module" src="js/app.js?v=5.0"></script>
+<script type="module" src="js/app.js?v=5.1"></script>
 </body></html>
