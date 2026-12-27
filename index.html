@@ -498,7 +498,7 @@ function openHorarios(view=pendingHorariosView,context=null){
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- const params=new URLSearchParams({integrado:'19.2'});if(requested)params.set('view',requested);if(shared)params.set('share',shared);
+ const params=new URLSearchParams({integrado:'19.3'});if(requested)params.set('view',requested);if(shared)params.set('share',shared);
  if(context){for(const k of ['institution','period','day','request','student'])if(context[k])params.set(k,String(context[k]));}
  frame.src='./horarios/?'+params.toString();host.appendChild(frame);document.body.appendChild(host);
  return true;
