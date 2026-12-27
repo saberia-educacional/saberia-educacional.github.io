@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SABERIA | Avalia+</title>
-<link rel="stylesheet" href="css/style.css?v=2.1">
+<link rel="stylesheet" href="css/style.css?v=3.0">
 </head>
 <body>
 <section id="gate" class="gate">
@@ -20,7 +20,7 @@
    <button class="nav" data-view="evaluations"><span aria-hidden="true">▤</span> Avaliações</button>
    <button class="nav" data-view="agenda"><span aria-hidden="true">▣</span> Agenda de avaliações</button>
    <div class="nav-divider"></div>
-   <button class="nav future" disabled>Banco de questões <small>Em breve</small></button>
+   <button class="nav" data-view="questions"><span aria-hidden="true">▧</span> Banco de questões</button>
    <button class="nav future" disabled>Elaboração de provas</button>
    <button class="nav future" disabled>Correção de provas</button>
    <button class="nav future" disabled>Desempenho</button>
@@ -28,7 +28,7 @@
    <button class="nav future" disabled>Relatórios</button>
   </nav>
   <button class="nav back" id="backBtn"><span aria-hidden="true">←</span> Voltar ao SABERIA</button>
-  <small class="sidebar-footer">AVALIA+ · V2.1</small>
+  <small class="sidebar-footer">AVALIA+ · V3.0</small>
  </aside>
  <main class="main">
   <header class="topbar">
@@ -67,6 +67,44 @@
  <footer class="dialog-footer"><span id="saveFeedback" role="status" aria-live="polite" style="flex:1;font-size:12px;line-height:1.4;min-width:0" hidden></span><button type="button" class="btn secondary" data-close>Cancelar</button><button class="btn primary" id="save" type="submit">Salvar avaliação</button></footer>
  </form></dialog>
 <dialog id="details"><header class="dialog-header"><h2>Detalhes da avaliação</h2><button class="btn secondary" data-close-details>Fechar</button></header><div class="dialog-body" id="detailsBody"></div></dialog>
+<dialog id="questionEditor" class="question-dialog">
+ <form id="questionForm">
+  <header class="dialog-header"><div><small>BANCO DE QUESTÕES</small><h2 id="qEditorTitle">Nova questão</h2></div><button type="button" class="btn secondary" data-q-close>Fechar</button></header>
+  <div class="dialog-body">
+   <div id="qEditorNotice" class="notice"></div>
+   <div class="form-grid">
+    <label>Tipo de questão<select name="type" id="qType"><option value="multipla">Múltipla escolha</option><option value="vf">Verdadeiro/Falso</option><option value="discursiva">Discursiva</option></select></label>
+    <label>Visibilidade<select name="visibility" id="qVisibility"><option value="pessoal">Pessoal (privada)</option><option value="institucional">Institucional (compartilhada)</option></select></label>
+    <label>Disciplina / área<input name="discipline" maxlength="100" required list="qDisciplineSuggestions" placeholder="Ex.: Matemática"><datalist id="qDisciplineSuggestions"></datalist></label>
+    <label>Dificuldade<select name="difficulty"><option value="facil">Fácil</option><option value="media">Média</option><option value="dificil">Difícil</option></select></label>
+    <label>Conteúdo / assunto<input name="topic" maxlength="160" placeholder="Ex.: Equações do 2º grau"></label>
+    <label>Etapa de ensino<input name="stage" maxlength="100" list="stages" placeholder="Ex.: Ensino Médio"></label>
+    <label>Ano / série / módulo<input name="grade" maxlength="100"></label>
+    <label>Habilidade / competência<input name="skill" maxlength="300" placeholder="Código BNCC ou descrição"></label>
+    <label class="full">Palavras-chave<input name="keywords" maxlength="240" placeholder="Separe por vírgulas"></label>
+    <label class="full">Enunciado<textarea name="statement" required maxlength="5000" rows="5" placeholder="Digite o enunciado da questão"></textarea></label>
+    <fieldset class="full q-image-field"><legend>Imagem opcional</legend><div class="q-image-actions"><input type="file" id="qImageFile" accept="image/png,image/jpeg,image/webp" aria-label="Selecionar imagem da questão"><button type="button" id="qRemoveImage" class="btn small secondary" hidden>Remover imagem</button></div><p class="muted">PNG, JPEG ou WebP, até 120 KB.</p><img id="qImagePreview" class="q-preview-image" alt="" hidden><label id="qImageAltLabel" hidden>Descrição da imagem<input name="imageAlt" id="qImageAlt" maxlength="300" placeholder="Descreva a figura para acessibilidade"></label></fieldset>
+    <fieldset class="full" id="qMultiple"><legend>Alternativas</legend>
+     <label class="q-count-label">Quantidade de alternativas<select id="qOptionCount"><option>2</option><option>3</option><option selected>4</option><option>5</option></select></label>
+     <div class="q-options">
+      <label id="qOptionRow0"><span>A</span><textarea id="qOption0" maxlength="1000" rows="2" placeholder="Alternativa A"></textarea></label>
+      <label id="qOptionRow1"><span>B</span><textarea id="qOption1" maxlength="1000" rows="2" placeholder="Alternativa B"></textarea></label>
+      <label id="qOptionRow2"><span>C</span><textarea id="qOption2" maxlength="1000" rows="2" placeholder="Alternativa C"></textarea></label>
+      <label id="qOptionRow3"><span>D</span><textarea id="qOption3" maxlength="1000" rows="2" placeholder="Alternativa D"></textarea></label>
+      <label id="qOptionRow4"><span>E</span><textarea id="qOption4" maxlength="1000" rows="2" placeholder="Alternativa E"></textarea></label>
+     </div>
+    </fieldset>
+    <label class="full" id="qCorrectLabel">Gabarito correto<select name="correctIndex" id="qCorrect"></select></label>
+    <label class="full" id="qExpectedLabel" hidden>Resposta esperada / critérios de correção<textarea name="expectedAnswer" id="qExpected" maxlength="3000" rows="4"></textarea></label>
+    <label class="full">Resolução / comentário (opcional)<textarea name="explanation" maxlength="3000" rows="4"></textarea></label>
+    <label class="full">Fonte / referência (opcional)<input name="source" maxlength="300" placeholder="Questão autoral ou referência do material utilizado"></label>
+   </div>
+   <p id="qFormError" class="error" role="alert" hidden></p>
+  </div>
+  <footer class="dialog-footer"><span id="qSaveFeedback" class="muted" role="status" aria-live="polite"></span><button type="button" class="btn secondary" data-q-close>Cancelar</button><button class="btn primary" id="qSave" type="submit">Salvar questão</button></footer>
+ </form>
+</dialog>
+<dialog id="questionDetails" class="question-dialog"><header class="dialog-header"><h2>Visualizar questão</h2><button class="btn secondary" id="qDetailsClose">Fechar</button></header><div class="dialog-body" id="qDetailsBody"></div></dialog>
 <script>if(window.top===window.self)window.location.replace(new URL('../?modulo=avalia',window.location.href).href);</script>
-<script type="module" src="js/app.js?v=2.1"></script>
+<script type="module" src="js/app.js?v=3.0"></script>
 </body></html>

@@ -1,3 +1,4 @@
+import {normalizeQuestion,canManageQuestion} from './questions-model.js?v=3.0';
 import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=2.0';
 export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
  const {doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot}=sdk;
@@ -8,6 +9,8 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
  const period=(i,p)=>doc(db,'institution_schedule_periods',i,'periods',p);
  const academic=(i,p,u)=>doc(db,'institution_schedule_periods',i,'periods',p,'academic_links',u);
  const evals=i=>collection(db,'avalia_institutions',i,'evaluations');
+ const questions=i=>collection(db,'avalia_institutions',i,'questions');
+ const question=(i,id)=>doc(db,'avalia_institutions',i,'questions',id);
  const record=(i,id)=>doc(db,'avalia_institutions',i,'evaluations',id);
  const rows=s=>s.docs.map(d=>({...d.data(),id:d.id}));
  function close(){if(stopWatch){stopWatch();stopWatch=null;}frame=null;uid=null;document.getElementById('avalia-host')?.remove();}
@@ -15,7 +18,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
-  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=2.1';host.append(frame);document.body.append(host);return true;
+  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=3.0';host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
@@ -44,7 +47,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    }
    const inst=await get(instRef(i));
    if(inst?.status!=='aprovado'||(mode==='manager'&&inst.managerUserId!==capturedUid))throw Error('Instituição não autorizada.');
-   return {id:i,name:inst.name,mode,role:p.role,userName:p.name||auth.currentUser.displayName||'Usuário',preferred:preferredInstitution()===i};
+   return {id:i,name:inst.name,mode,role:p.role,userName:p.name||auth.currentUser.displayName||'Usuário',questionAuthor:typeof p.name==='string'&&p.name.length>0&&p.name.length<=100?p.name:'Usuário',preferred:preferredInstitution()===i};
   }
   async function choices(){
    const p=await profile(),out=[];
@@ -150,8 +153,57 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    if(c.mode==='manager')add(scopeRef(capturedUid),s=>s.institutionId===c.id&&s.managerUserId===capturedUid);
    if(c.mode==='teacher')add(memRef(c.id,capturedUid),m=>m.status==='ativo'&&m.memberRole==='professor'&&m.userId===capturedUid&&m.institutionId===c.id);
   }
+  function questionEditable(c,r){
+   if(!r||typeof r.id!=='string'||!r.id||r.id.includes('/')||!canManageQuestion(c,r,capturedUid)
+      ||!Number.isSafeInteger(r.version)||r.version<1||r.version>=Number.MAX_SAFE_INTEGER)
+    throw Error('Questão inválida, desatualizada ou sem autorização para edição.');
+  }
+  async function writeQuestion(c,r,fields,phase){
+   questionEditable(c,r);assert();
+   try{
+    await savePhase(phase,()=>updateDoc(question(c.id,r.id),{...fields,updatedBy:capturedUid,updatedAt:serverTimestamp(),version:r.version+1}),{scope:'questoes'});
+   }catch(error){
+    if(error?.code==='permission-denied'){
+     let timer;
+     try{
+      const now=await Promise.race([get(question(c.id,r.id)),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),3000)})]);
+      if(now&&(now.version!==r.version||now.archived!==r.archived)){
+       const conflict=Error('Questão atualizada em outra sessão. Atualize o banco antes de editar.');conflict.questionConflict=true;throw conflict;
+      }
+     }catch(e){if(e?.questionConflict)throw e;}finally{clearTimeout(timer);}
+    }
+    throw error;
+   }
+   assert();
+  }
   return Object.freeze({
    choices,
+   async loadQuestions(i){
+    const c=await savePhase('BQ-01',()=>context(i));
+    const own=query(questions(i),where('createdBy','==',capturedUid));
+    const shared=c.mode==='teacher'?query(questions(i),where('visibility','==','institucional'),where('archived','==',false)):query(questions(i),where('visibility','==','institucional'));
+    const results=await savePhase('BQ-02',()=>Promise.all([list(own),list(shared)]));
+    assert();return [...new Map(results.flat().map(q=>[q.id,q])).values()];
+   },
+   async saveQuestion(i,input,existing=null){
+    const c=await savePhase('BQ-01',()=>context(i));
+    const fields=normalizeQuestion(input);
+    if(!existing){
+     assert();const ref=doc(questions(i)),stamp=serverTimestamp();
+     const payload={...fields,institutionId:i,authorName:c.questionAuthor,createdBy:capturedUid,createdAt:stamp,updatedBy:capturedUid,updatedAt:stamp,version:1,archived:false};
+     await savePhase('BQ-03',()=>setDoc(ref,payload),{scope:'questoes'});assert();return;
+    }
+    questionEditable(c,existing);
+    if(existing.archived)throw Error('Restaure a questão antes de editar.');
+    if(existing.createdBy!==capturedUid&&fields.visibility!=='institucional')throw Error('Não é possível alterar a visibilidade de outra autoria para privada.');
+    await writeQuestion(c,existing,fields,'BQ-04');
+   },
+   async archiveQuestion(i,r,archived){
+    const c=await savePhase('BQ-01',()=>context(i));
+    questionEditable(c,r);
+    if(typeof archived!=='boolean'||r.archived===archived)throw Error('Questão desatualizada. Atualize o banco.');
+    await writeQuestion(c,r,{archived},'BQ-05');
+   },
    async load(i,onLost){
     const c=await context(i);watch(c,onLost);
     const q=c.mode==='teacher'?query(evals(i),where('scope','==','docente'),where('createdBy','==',capturedUid)):evals(i);

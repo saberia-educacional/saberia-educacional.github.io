@@ -1,9 +1,11 @@
+import {createQuestionUI} from './questions-ui.js?v=3.0';
 import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf} from './model.js?v=2.0';
 import {weekdays,todayISO,validDate,dateBR,monthOf,monthLabel,shiftMonth,calendarCells,addDays,overdue,cleanFilters,cleanAgenda,filterOptions,sortedRecords,agendaRecords,byDate,coincidences,managementCSV} from './planning.js?v=2.0';
 const $=id=>document.getElementById(id);
 const bridge=window.parent!==window?window.parent.getSaberiaAvaliaSession?.(window):null;
 const editor=$('editor'),details=$('details'),form=$('evaluationForm');
 const state={choices:[],data:null,uid:'',view:'dashboard',filters:cleanFilters(),agenda:cleanAgenda(),advanced:false,busy:false,epoch:0};
+const bank=createQuestionUI({root:$('content'),bridge,getContext:()=>state.data?.context,getUid:()=>state.uid,getDisciplines:()=>state.data?.records.flatMap(r=>r.targets.map(t=>t.subjectName))||[],isActive:()=>state.view==='questions'&&!state.busy,toast});
 let catalog=null,selected=new Set(),editing=null,catalogEpoch=0,saving=false,toastTimer;
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,5000);}
 function errorText(e){
@@ -22,6 +24,7 @@ function setInstitutionLogo(logo=''){
  }
 }
 function gate(msg,retry=true){
+ bank.reset();
  ++state.epoch;++catalogEpoch;state.data=null;state.busy=false;state.filters=cleanFilters();state.agenda=cleanAgenda();state.advanced=false;catalog=null;selected.clear();editing=null;saving=false;
  if(editor.open)editor.close();if(details.open)details.close();form.reset();$('targets').replaceChildren();$('detailsBody').replaceChildren();$('content').replaceChildren();
  setInstitutionLogo();$('institutionName').textContent='';$('sidebarInstitution').textContent='';$('institutionPicker').replaceChildren();
@@ -44,6 +47,7 @@ function setBusy(v){
  state.busy=v;$('institutionPicker').disabled=v;$('reload').disabled=v;
 }
 async function load(id){
+ bank.reset();
  const ticket=++state.epoch;++catalogEpoch;
  if(editor.open)editor.close();if(details.open)details.close();
  state.data=null;setBusy(true);$('shell').hidden=false;$('gate').hidden=true;
@@ -68,9 +72,9 @@ async function load(id){
 function dateLabel(d){return dateBR(d);}
 function statusLabel(r){return r.archived?'Arquivada':(STATUSES[r.status]||r.status);}
 function setView(v){
- if(!['dashboard','evaluations','agenda'].includes(v))return;state.view=v;
+ if(!['dashboard','evaluations','agenda','questions'].includes(v))return;state.view=v;
  document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===v);if(b.dataset.view===v)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
- $('pageTitle').textContent={dashboard:'Visão geral',evaluations:'Avaliações',agenda:'Agenda de avaliações'}[v];
+ $('pageTitle').textContent={dashboard:'Visão geral',evaluations:'Avaliações',agenda:'Agenda de avaliações',questions:'Banco de questões'}[v];
  $('sidebar').classList.remove('open');$('mobileMenu').setAttribute('aria-expanded','false');if(state.data&&!state.busy)render();
 }
 function canCreate(){return state.data?.periods.some(p=>p.status==='aberto');}
@@ -142,7 +146,7 @@ function renderAgenda(){
 }
 function render(){
  if(!state.data)return;
- if(state.view==='dashboard')dashboard();else if(state.view==='agenda')renderAgenda();else filtersPanel();
+ if(state.view==='dashboard')dashboard();else if(state.view==='agenda')renderAgenda();else if(state.view==='questions')bank.show();else filtersPanel();
 }
 function downloadCSV(records,label){
  if(!records.length){toast('Nenhuma avaliação para exportar.');return;}
