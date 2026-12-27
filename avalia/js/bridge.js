@@ -1,4 +1,4 @@
-import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=1.3';
+import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=1.4';
 export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
  const {doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot}=sdk;
  let frame=null,uid=null,stopWatch=null;
@@ -15,7 +15,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
-  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=1.3';host.append(frame);document.body.append(host);return true;
+  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=1.4';host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
@@ -79,7 +79,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    try{return await operation();}
    catch(error){
     if(error?.code!=='permission-denied'&&error?.code!=='unauthenticated')throw error;
-    console.warn('Avalia+ V1.3: operação recusada',{phase,code:error.code,...meta});
+    console.warn('Avalia+ V1.4: operação recusada',{phase,code:error.code,...meta});
     const e=new Error('O servidor recusou a operação.');
     e.code=error.code;e.avaliaPhase=phase;e.avaliaTargets=meta.targets;
     throw e;
@@ -140,7 +140,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
     const q=c.mode==='teacher'?query(evals(i),where('scope','==','docente'),where('createdBy','==',capturedUid)):evals(i);
     const pq=c.mode==='teacher'?query(periods(i),where('publicationStatus','==','publicado')):periods(i);
     const [records,ps,branding]=await Promise.all([list(q),list(pq),get(doc(db,'institution_branding',i)).catch(()=>null)]);
-    assert();return {context:c,records:records.map(r=>({...r,targets:decodeTargets(r.targets)})),periods:ps.map(p=>({id:p.id,name:p.name,status:p.status,startDate:p.startDate})),logo:branding?.logoDataUrl||''};
+    assert();return {context:c,records:records.map(r=>({...r,packedTargets:r.targets.every(t=>typeof t==='string'),targets:decodeTargets(r.targets)})),periods:ps.map(p=>({id:p.id,name:p.name,status:p.status,startDate:p.startDate})),logo:branding?.logoDataUrl||''};
    },
    catalog:(i,p)=>loadCatalog(i,p),
    async save(i,input,existing,onPhase=()=>{}){
@@ -163,10 +163,19 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
     }else if(c.mode==='teacher'){
      teacherRecord(i,existing);
      if(existing.archived)throw Error('A avaliação está arquivada. Restaure antes de editar.');
-     const {scope:preservedScope,networkId:preservedNetworkId,...mutable}=normalized;
-     // Não enviamos autoria, instituição, abrangência, rede ou data de criação.
-     signal('AV-04D');
-     await teacherUpdate(i,existing,mutable,'AV-04D',{scope:'docente',targets:normalized.targets.length});
+     // Não reenviar campos acadêmicos quando a referência é idêntica.
+     // Se a revisão, período ou alvos mudaram, validar a referência completa.
+     const fields={};
+     for(const key of ['title','type','year','term','stage','grade','date','score','notes','status']){
+      if(normalized[key]!==existing[key])fields[key]=normalized[key];
+     }
+     const academicChanged=!existing.packedTargets
+      || ['periodId','periodLabel','revisionId'].some(key=>normalized[key]!==existing[key])
+      || JSON.stringify(normalized.targets)!==JSON.stringify(encodeTargets(existing.targets));
+     if(academicChanged)for(const key of ['periodId','periodLabel','revisionId','targets'])fields[key]=normalized[key];
+     const phase=academicChanged?'AV-04A':'AV-04M';
+     signal(phase);
+     await teacherUpdate(i,existing,fields,phase,{scope:'docente',targets:normalized.targets.length});
     }else{
      const ref=record(i,existing.id);
      signal('AV-04');
