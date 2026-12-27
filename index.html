@@ -288,6 +288,7 @@ import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, upda
 import {prepareDailyEvent,activeEvents} from "./horarios/js/daily.js?v=17";
 import {validCalendarDate,normalizeCalendarInput,calendarMap,withCalendar,calendarChangeConflict} from "./horarios/js/calendar.js?v=17";
 import {prepareRequest,approvedRequestEvent,requestNotice,dailyNotices,mergeNotices} from "./horarios/js/requests.js?v=17";
+import {SHARE_MODES,validShareToken,normalizeShareSelection,projectShare,refreshShareProjection,suspendedShare} from "./horarios/js/sharing.js?v=18";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC-G_nI4NRieh7jYUfAsjVmu5Ls9Gl7olQ",
@@ -460,6 +461,8 @@ async function loadProfileLogo(){
 let pendingModule=new URLSearchParams(window.location.search).get('modulo');
 let pendingHorarios=['horarios','meu-horario'].includes(pendingModule);
 let pendingHorariosView=pendingModule==='meu-horario'?'personal':'';
+let pendingHorariosShare=pendingModule==='horarios'&&validShareToken(new URLSearchParams(window.location.search).get('compartilhado'))?new URLSearchParams(window.location.search).get('compartilhado'):'';
+let horariosSharedUnsubscribe=null;
 let horariosFrame=null;
 let horariosSessionUid=null;
 let horariosUnsubscribe=null;
@@ -469,12 +472,14 @@ let horariosDailyUnsubscribe=null;
 let horariosRequestUnsubscribe=null;
 let horariosCalendarUnsubscribe=null;
 
-function clearHorariosIntent(){
- pendingHorarios=false;pendingHorariosView='';
+function clearHorariosIntent(keepShared=false){
+ pendingHorarios=false;pendingHorariosView='';pendingHorariosShare='';
+ if(keepShared)return;
  const url=new URL(window.location.href);
- if(['horarios','meu-horario'].includes(url.searchParams.get('modulo'))){url.searchParams.delete('modulo');history.replaceState(null,'',url);}
+ if(['horarios','meu-horario'].includes(url.searchParams.get('modulo'))){url.searchParams.delete('modulo');url.searchParams.delete('compartilhado');history.replaceState(null,'',url);}
 }
 function closeHorarios(){
+ if(horariosSharedUnsubscribe){horariosSharedUnsubscribe();horariosSharedUnsubscribe=null;}
  if(horariosCalendarUnsubscribe){horariosCalendarUnsubscribe();horariosCalendarUnsubscribe=null;}
  if(horariosRequestUnsubscribe){horariosRequestUnsubscribe();horariosRequestUnsubscribe=null;}
  if(horariosDailyUnsubscribe){horariosDailyUnsubscribe();horariosDailyUnsubscribe=null;}
@@ -486,14 +491,14 @@ function closeHorarios(){
 }
 function openHorarios(view=pendingHorariosView,context=null){
  if(!approvedSession())return false;
- const personal=view==="personal",requested=["personal","requests","daily"].includes(view)?view:"";
- clearHorariosIntent();
+ const shared=pendingHorariosShare,personal=view==="personal",requested=shared?"shared":["personal","requests","daily"].includes(view)?view:"";
+ clearHorariosIntent(!!shared);
  if(horariosFrame&&horariosSessionUid===auth.currentUser.uid)return true;
  closeHorarios();
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- const params=new URLSearchParams({integrado:'17'});if(requested)params.set('view',requested);
+ const params=new URLSearchParams({integrado:'18'});if(requested)params.set('view',requested);if(shared)params.set('share',shared);
  if(context){for(const k of ['institution','period','day','request','student'])if(context[k])params.set(k,String(context[k]));}
  frame.src='./horarios/?'+params.toString();host.appendChild(frame);document.body.appendChild(host);
  return true;
@@ -526,6 +531,19 @@ function periodRoot(id){return doc(db,'institution_schedule_periods',id);}
 function periodRef(id,key){return doc(db,'institution_schedule_periods',id,'periods',key);}
 function draftsRef(id,key){return doc(db,'institution_schedule_periods',id,'periods',key,'draft','current');}
 function revisionRef(id,key,rev){return doc(db,'institution_schedule_periods',id,'periods',key,'revisions',rev);}
+function sharePolicyRef(id,key,mode){return doc(db,'institution_schedule_periods',id,'periods',key,'sharing',mode);}
+function sharedViewRef(token){return doc(db,'schedule_shared_views',token);}
+function shareContext(id,key,mode,m,inst,logo){
+ return {institutionId:id,periodId:key,mode,revision:m.revision,revisionId:m.revisionId,institutionName:inst?.name||'',periodName:m.name,logoDataUrl:logo||''};
+}
+async function enabledSharePolicies(tx,id,key){
+ const out=[];
+ for(const mode of SHARE_MODES){
+  const snap=await tx.get(sharePolicyRef(id,key,mode));
+  if(snap.exists()&&snap.data().enabled===true&&validShareToken(snap.data().token))out.push({...snap.data(),mode});
+ }
+ return out;
+}
 function periodCollection(id){return collection(db,'institution_schedule_periods',id,'periods');}
 function academicCollection(id,key){return collection(db,'institution_schedule_periods',id,'periods',key,'academic_links');}
 function academicRef(id,key,userId){return doc(db,'institution_schedule_periods',id,'periods',key,'academic_links',userId);}
@@ -746,6 +764,60 @@ window.getSaberiaHorariosSession=function(requester){
    }else onData([]);
    return stop;
   },
+  async shareSettings(id,key,mode){
+   assertSession();if(!SHARE_MODES.includes(mode))throw new Error('Modalidade inválida.');
+   const policy=await getDocFromServer(sharePolicyRef(id,key,mode));
+   assertSession();if(!policy.exists())return null;
+   const data=policy.data();let available=false;
+   if(data.enabled&&validShareToken(data.token)){
+    try{const view=await getDocFromServer(sharedViewRef(data.token));available=view.exists()&&view.data().active===true;}catch(error){console.warn('Consulta compartilhada indisponível.',error?.code);}
+   }
+   assertSession();return {...data,available};
+  },
+  async saveShareSettings(id,key,mode,input){
+   assertSession();if(!SHARE_MODES.includes(mode))throw new Error('Modalidade inválida.');
+   return runTransaction(db,async tx=>{
+    assertSession();
+    const scope=await tx.get(scopeRef(uid)),inst=await tx.get(doc(db,'institutions',id));
+    if(!scope.exists()||scope.data().institutionId!==id||scope.data().managerUserId!==uid||!inst.exists()||inst.data().managerUserId!==uid||inst.data().status!=='aprovado')throw new Error('Somente o gestor institucional designado pode configurar links.');
+    const p=await tx.get(periodRef(id,key)),ref=sharePolicyRef(id,key,mode),previous=await tx.get(ref);
+    if(!p.exists())throw new Error('Período letivo indisponível.');
+    const m=p.data(),old=previous.exists()?previous.data():null;
+    if(input===null){
+     if(!old?.enabled)return null;
+     const disabled={...old,enabled:false,updatedAt:serverTimestamp()};
+     tx.set(ref,disabled);
+     tx.set(sharedViewRef(old.token),suspendedShare(shareContext(id,key,mode,m,inst.data(),''),disabled));
+     return null;
+    }
+    if(m.publicationStatus!=='publicado'||!m.revisionId)throw new Error('Publique o horário oficial antes de compartilhar.');
+    const rev=await tx.get(revisionRef(id,key,m.revisionId)),brand=await tx.get(doc(db,'institution_branding',id));
+    if(!rev.exists()||rev.data().revision!==m.revision)throw new Error('Revisão oficial indisponível.');
+    const selection=normalizeShareSelection(mode,input,rev.data().data),token=old?.enabled&&validShareToken(old.token)?old.token:crypto.randomUUID().replaceAll('-','');
+    const policy={...selection,token,enabled:true,updatedAt:serverTimestamp()};
+    const projected=projectShare(shareContext(id,key,mode,m,inst.data(),brand.exists()?brand.data().logoDataUrl:''),policy,rev.data().data);
+    tx.set(ref,policy);tx.set(sharedViewRef(token),projected);return token;
+   });
+  },
+  async restrictedShare(token){
+   assertSession();if(!validShareToken(token))throw new Error('Link inválido.');
+   const snap=await getDocFromServer(sharedViewRef(token));assertSession();
+   return snap.exists()&&snap.data().mode==='restricted'?snap.data():null;
+  },
+  watchRestrictedShare(token,onData,onError){
+   assertSession();if(!validShareToken(token))throw new Error('Link inválido.');
+   if(horariosSharedUnsubscribe)horariosSharedUnsubscribe();
+   let closed=false;
+   const unsub=onSnapshot(sharedViewRef(token),{includeMetadataChanges:true},snap=>{
+    if(closed)return;
+    try{assertSession();
+     if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){onData(null);return;}
+     onData(snap.exists()&&snap.data().mode==='restricted'?snap.data():null);
+    }catch(error){if(!closed)onError(error);}
+   },error=>{if(!closed)onError(error);});
+   const stop=()=>{closed=true;unsub();if(horariosSharedUnsubscribe===stop)horariosSharedUnsubscribe=null;};
+   horariosSharedUnsubscribe=stop;return stop;
+  },
   watchCalendar(id,key,onData,onError){
    assertSession();if(horariosCalendarUnsubscribe)horariosCalendarUnsubscribe();
    let closed=false;
@@ -925,8 +997,17 @@ window.getSaberiaHorariosSession=function(requester){
     if(!stamp||stamp.seconds!==expectedSource.seconds||stamp.nanoseconds!==expectedSource.nanoseconds)
      throw new Error('O rascunho mudou no Firestore. Reabra o período e confira a grade.');
     if(m.revision!==expectedRevision||(expectedStatus&&m.publicationStatus!==expectedStatus))throw new Error('A publicação foi alterada. Atualize e confira a versão vigente.');
-    const rev=m.revision+1;
-    tx.set(revisionRef(id,key,revKey),{revision:rev,period:m.name,publishedAt:serverTimestamp(),publishedBy:uid,sourceUpdatedAt:stamp,data:officialScheduleData(source.data)});
+    const rev=m.revision+1,data=officialScheduleData(source.data),policies=await enabledSharePolicies(tx,id,key);
+    let inst=null,logo='';
+    if(policies.length){
+     const institution=await tx.get(doc(db,'institutions',id)),brand=await tx.get(doc(db,'institution_branding',id));
+     inst=institution.exists()?institution.data():null;logo=brand.exists()?brand.data().logoDataUrl:'';
+    }
+    tx.set(revisionRef(id,key,revKey),{revision:rev,period:m.name,publishedAt:serverTimestamp(),publishedBy:uid,sourceUpdatedAt:stamp,data});
+    for(const policy of policies){
+     const ctx=shareContext(id,key,policy.mode,{...m,revision:rev,revisionId:revKey},inst,logo);
+     tx.set(sharedViewRef(policy.token),refreshShareProjection(ctx,policy,data));
+    }
     tx.update(meta,{revision:rev,revisionId:revKey,publicationStatus:'publicado',publishedAt:serverTimestamp(),publishedBy:uid,sourceUpdatedAt:stamp,withdrawnAt:null,withdrawnBy:null});
     return rev;
    });
@@ -936,6 +1017,8 @@ window.getSaberiaHorariosSession=function(requester){
    return runTransaction(db,async tx=>{
     assertSession();const snap=await tx.get(ref),p=snap.exists()?snap.data():null;
     if(!p||p.status!=='aberto'||p.publicationStatus!=='publicado'||p.revision!==expectedRevision)throw new Error('A publicação foi alterada ou o período está encerrado.');
+    const policies=await enabledSharePolicies(tx,id,key);
+    for(const policy of policies)tx.set(sharedViewRef(policy.token),suspendedShare(shareContext(id,key,policy.mode,p,null,''),policy));
     tx.update(ref,{publicationStatus:'retirado',withdrawnAt:serverTimestamp(),withdrawnBy:uid});
    });
   },
@@ -949,8 +1032,8 @@ window.getSaberiaHorariosSession=function(requester){
    if(!key)throw new Error('Selecione um período letivo antes de alterar a grade.');
    return setDoc(draftsRef(institutionId,key),v12Draft(payload,uid));
   },
-  back(){assertSession();closeHorarios();showAppHome();refreshNotificationsSoon();},
-  async logout(){assertSession();closeHorarios();await window.firebaseLogout();}
+  back(){assertSession();clearHorariosIntent();closeHorarios();showAppHome();refreshNotificationsSoon();},
+  async logout(){assertSession();clearHorariosIntent();closeHorarios();await window.firebaseLogout();}
  });
 };
 window.openHorariosEntry=openHorariosEntry;
