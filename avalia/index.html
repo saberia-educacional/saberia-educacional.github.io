@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SABERIA | Avalia+</title>
-<link rel="stylesheet" href="css/style.css?v=5.1">
+<link rel="stylesheet" href="css/style.css?v=5.2">
 </head>
 <body>
 <section id="gate" class="gate">
@@ -28,7 +28,7 @@
    <button class="nav future" disabled>Relatórios</button>
   </nav>
   <button class="nav back" id="backBtn"><span aria-hidden="true">←</span> Voltar ao SABERIA</button>
-  <small class="sidebar-footer">AVALIA+ · V5.1</small>
+  <small class="sidebar-footer">AVALIA+ · V5.2</small>
  </aside>
  <main class="main">
   <header class="topbar">
@@ -67,6 +67,21 @@
  <footer class="dialog-footer"><span id="saveFeedback" role="status" aria-live="polite" style="flex:1;font-size:12px;line-height:1.4;min-width:0" hidden></span><button type="button" class="btn secondary" data-close>Cancelar</button><button class="btn primary" id="save" type="submit">Salvar avaliação</button></footer>
  </form></dialog>
 <dialog id="details"><header class="dialog-header"><h2>Detalhes da avaliação</h2><button class="btn secondary" data-close-details>Fechar</button></header><div class="dialog-body" id="detailsBody"></div></dialog>
+<dialog id="qSheetDialog" class="sheet-dialog">
+ <header class="dialog-header"><div><small>BANCO DE QUESTÕES</small><h2>Importar questões por planilha</h2></div><button id="qSheetClose" class="btn secondary" type="button">Fechar</button></header>
+ <div class="dialog-body sheet-dialog-body">
+  <div class="sheet-upload"><div><h3>1. Planilha-modelo</h3><p class="muted">Preencha uma questão por linha na aba Questões. O modelo inclui instruções e exemplos dos três tipos.</p><a class="btn secondary" href="modelos/Modelo_Avalia_Questoes.xlsx" download="Modelo_Avalia_Questoes.xlsx">Baixar modelo Excel</a></div><div><h3>2. Enviar arquivo</h3><label for="qSheetFile" class="sr">Selecionar planilha Excel</label><input type="file" id="qSheetFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><p class="muted">Até 250 questões e 32 MB por arquivo. Use LaTeX como texto, não fórmulas do Excel.</p></div></div>
+  <p id="qSheetMessage" class="muted" role="status" aria-live="polite"></p>
+  <div class="sheet-review"><h3>3. Conferir e selecionar</h3><p class="muted">Linhas inválidas não podem ser importadas. Possíveis duplicidades ficam desmarcadas por padrão. A importação não altera questões existentes.</p>
+   <div class="sheet-visibility"><label><input id="qSheetPrivate" type="checkbox" checked> Importar todas como pessoais (privadas)</label><p id="qSheetVisibilityNote" class="muted"></p></div>
+   <div id="qSheetSummary" class="sheet-summary" aria-live="polite"></div>
+   <div class="sheet-controls"><label>Mostrar<select id="qSheetFilter"><option value="all">Todas as linhas</option><option value="valid">Válidas sem duplicidade</option><option value="errors">Com erros</option><option value="duplicates">Possíveis duplicadas</option><option value="selected">Selecionadas</option><option value="saved">Cadastradas</option></select></label><button class="btn small secondary" id="qSheetAll" type="button">Selecionar válidas</button><button class="btn small secondary" id="qSheetNone" type="button">Desmarcar todas</button></div>
+   <div id="qSheetRows" class="sheet-rows"></div>
+   <div id="qSheetPager" class="sheet-pager" hidden><button class="btn small secondary" id="qSheetPrev" type="button">← Anterior</button><span id="qSheetPage" class="muted"></span><button class="btn small secondary" id="qSheetNext" type="button">Próxima →</button></div>
+  </div>
+ </div>
+ <footer class="dialog-footer sheet-footer"><p id="qSheetReport" role="status" aria-live="polite"></p><button id="qSheetImport" class="btn primary" type="button" disabled>Importar questões</button></footer>
+</dialog>
 <dialog id="questionEditor" class="question-dialog">
  <form id="questionForm">
   <header class="dialog-header"><div><small>BANCO DE QUESTÕES</small><h2 id="qEditorTitle">Nova questão</h2></div><button type="button" class="btn secondary" data-q-close>Fechar</button></header>
@@ -165,5 +180,5 @@
 <dialog id="pInspect" class="question-dialog"><header class="dialog-header"><h2>Questão do banco</h2><button class="btn secondary" type="button" id="pInspectClose">Fechar</button></header><div id="pInspectBody" class="dialog-body"></div></dialog>
 <dialog id="proofPreview" class="proof-preview"><header class="dialog-header"><div><small>VISUALIZAÇÃO E IMPRESSÃO</small><h2 id="pPreviewTitle"></h2></div><button class="btn secondary" type="button" id="pPreviewClose">Fechar</button></header><div class="p-preview-toolbar"><label>Versão<select id="pPreviewVersion"></select></label><label>Documento<select id="pPreviewKind"><option value="student">Prova do estudante</option><option value="key">Gabarito do professor</option></select></label><button class="btn primary" type="button" id="pPrintOne">Imprimir versão</button><button class="btn secondary" type="button" id="pPrintAll">Imprimir todas</button></div><p class="muted p-preview-note" id="pPreviewNotice"></p><div id="pPreviewPaper" class="p-preview-paper"></div></dialog>
 <script>if(window.top===window.self)window.location.replace(new URL('../?modulo=avalia',window.location.href).href);</script>
-<script type="module" src="js/app.js?v=5.1"></script>
+<script type="module" src="js/app.js?v=5.2"></script>
 </body></html>

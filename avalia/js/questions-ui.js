@@ -1,3 +1,4 @@
+import {mountQuestionSheets} from './questions-sheet-ui.js?v=5.2';
 import {contentHTML} from './math-content.js?v=5.1';
 import {mountMathEditor} from './math-editor.js?v=5.1';
 import {esc} from './model.js?v=2.0';
@@ -20,6 +21,8 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
  const current=()=>getContext();
  const active=()=>isActive()&&!!current();
  const manageable=q=>canManageQuestion(current(),q,getUid());
+ const listFilters=()=>({...filters,mine:tab==='mine',archived:tab==='archived',visibility:tab==='shared'?'institucional':filters.visibility});
+ const sheets=mountQuestionSheets({bridge,getContext,getUid,isActive:active,getFiltered:records=>filterQuestions(records,listFilters(),getUid()),onImported:refresh,toast,onError:questionError});
  function hideError(){ $('qFormError').hidden=true;$('qFormError').textContent=''; }
  function formError(e){$('qFormError').hidden=false;$('qFormError').textContent=typeof e==='string'?e:questionError(e);}
  function reset(){
@@ -27,7 +30,7 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
   if(ed.open)ed.close();if(detail.open)detail.close();
   form.reset();for(const x of form.querySelectorAll('input,select,textarea,button'))x.disabled=false;
   for(let i=0;i<5;i++)$('qOption'+i).value='';
-  $('qImagePreview').removeAttribute('src');$('qImagePreview').hidden=true;$('qImageFile').value='';$('qDetailsBody').replaceChildren();hideError();$('qSaveFeedback').textContent='';math.reset();
+  $('qImagePreview').removeAttribute('src');$('qImagePreview').hidden=true;$('qImageFile').value='';$('qDetailsBody').replaceChildren();hideError();$('qSaveFeedback').textContent='';math.reset();sheets.reset();
  }
  function button(action,label,id='',disabled=false,style='secondary'){return '<button class="btn small '+style+'" data-q="'+action+'"'+(id?' data-id="'+esc(id)+'"':'')+(disabled?' disabled':'')+'>'+esc(label)+'</button>';}
  function show(){
@@ -54,7 +57,7 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
   if(!active())return;
   const counts=items||[],uid=getUid();
   const actives=counts.filter(q=>!q.archived);
-  const header='<div class="intro"><div><h2>Banco de questões</h2><p>Crie, classifique e reutilize questões pessoais e compartilhadas da instituição.</p></div><button class="btn primary" data-q="new" '+(loading||error?'disabled':'')+'>＋ Nova questão</button></div>';
+  const header='<div class="intro"><div><h2>Banco de questões</h2><p>Crie, classifique e reutilize questões pessoais e compartilhadas da instituição.</p></div><div class="actions q-sheet-actions"><button class="btn secondary" data-q="import" '+(loading||error?'disabled':'')+'>Importar planilha</button><button class="btn secondary" data-q="export" '+(loading||error?'disabled':'')+'>Exportar lista Excel</button><button class="btn primary" data-q="new" '+(loading||error?'disabled':'')+'>＋ Nova questão</button></div></div>';
   if(loading||items===null){root.innerHTML=header+(error?'<div class="panel empty"><h3>Não foi possível carregar o banco</h3><p>'+esc(error)+'</p>'+button('refresh','Tentar novamente')+'</div>':'<div class="loading">Carregando questões autorizadas…</div>');return;}
   const nav=[['all','Todas',actives.length],['mine','Minhas questões',actives.filter(q=>q.createdBy===uid).length],['shared','Banco institucional',actives.filter(q=>q.visibility==='institucional').length],['archived','Arquivadas',counts.filter(q=>q.archived).length]];
   const disciplines=questionDisciplines(counts.filter(q=>q.archived===filters.archived));
@@ -71,7 +74,7 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
  }
  function renderList(){
   if(!active()||!items||!$('qList'))return;
-  const uid=getUid(),fs={...filters,mine:tab==='mine',archived:tab==='archived',visibility:tab==='shared'?'institucional':filters.visibility};
+  const uid=getUid(),fs=listFilters();
   const results=filterQuestions(items,fs,uid);
   const cards=results.map(q=>{
    const own=q.createdBy===uid,manage=manageable(q),image=safeQuestionImage(q.imageData);
@@ -176,6 +179,8 @@ export function createQuestionUI({root,bridge,getContext,getUid,getDisciplines=(
  root.addEventListener('click',async e=>{
   const b=e.target.closest('[data-q]');if(!b||!active()||saving)return;
   const action=b.dataset.q;
+  if(action==='import'){if(!loading&&!error&&!sheets.busy())sheets.open();return;}
+  if(action==='export'){if(!loading&&!error&&!sheets.busy())await sheets.exportList();return;}
   if(action==='refresh'){await refresh();return;}
   if(action==='new'){openEditor();return;}
   if(action==='tab'){chooseTab(b.dataset.id);return;}
