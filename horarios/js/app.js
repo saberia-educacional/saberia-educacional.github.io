@@ -14,7 +14,7 @@ import {renderAcademic,renderPersonal,personalSelection} from "./academic-ui.js?
 import {renderDaily,historyRows as dailyHistoryRows} from "./daily-ui.js?v=14";
 import {dateDefault,validDate,activeEvents,prepareDailyEvent} from "./daily.js?v=15";
 import {prepareRequest} from "./requests.js?v=15";
-import {renderRequests} from "./requests-ui.js?v=15";
+import {renderRequests} from "./requests-ui.js?v=15.1";
 // Usa a sessão única do documento principal; nenhuma nova instância do Auth.
 let portal=null;
 try{
@@ -376,22 +376,27 @@ async function selectPeriod(key,view=null){
  }finally{if(serial===loadSerial&&session===sessionSerial){busy=false;document.querySelector("#institutionSelector").disabled=false;document.querySelector("#periodSelector").disabled=false;}}
 }
 // V15 — solicitações privadas, confirmação somente após resposta do servidor.
-let requestRows=[],requestConnection="loading",requestStop=null,requestToken=0,requestForm={},requestFilter="todas";
+let requestRows=[],requestConnection="loading",requestError="",requestStop=null,requestToken=0,requestForm={},requestFilter="todas";
 function stopRequestWatch(){
- ++requestToken;if(requestStop){requestStop();requestStop=null;}requestRows=[];requestConnection="loading";
+ ++requestToken;if(requestStop){requestStop();requestStop=null;}requestRows=[];requestConnection="loading";requestError="";
 }
 function resetRequests(){stopRequestWatch();requestForm={};requestFilter="todas";}
 function canReviewRequests(){return !!(canManage&&activeInstitution&&managerScopeId===activeInstitution.id&&activeInstitution.managerUserId===currentUser.uid);}
 function canSubmitRequest(){return !!(activePeriod?.status==="aberto"&&officialPublication?.status==="publicado"&&publicationConnection==="ready"&&dailyConnection==="ready"&&personalConnection==="ready"&&requestConnection==="ready"&&personalRole()==="professor"&&personalLinks[0]?.kind==="professor");}
+function requestErrorMessage(error){
+ const code=String(error?.code||"erro desconhecido").slice(0,80);
+ const detail=String(error?.message||"").slice(0,600);
+ return code+(detail?" — "+detail:"");
+}
 function watchRequests(){
  stopRequestWatch();if(!activePeriod||!allowedView("requests"))return;
  const token=requestToken,session=sessionSerial,serial=loadSerial;
  const valid=()=>token===requestToken&&session===sessionSerial&&serial===loadSerial;
  try{
   requestStop=portal.watchRequests(activeInstitution.id,activePeriod.id,canManage,rows=>{
-   if(!valid())return;requestRows=rows||[];requestConnection=rows?"ready":"loading";if(current==="requests")render();
-  },error=>{if(!valid())return;requestRows=[];requestConnection="error";console.warn(error);if(current==="requests")render();});
- }catch(error){if(valid()){requestConnection="error";console.warn(error);render();}}
+   if(!valid())return;requestRows=rows||[];requestConnection=rows?"ready":"loading";requestError="";if(current==="requests")render();
+  },error=>{if(!valid())return;requestRows=[];requestConnection="error";requestError=requestErrorMessage(error);console.warn(error);if(current==="requests")render();});
+ }catch(error){if(valid()){requestConnection="error";requestError=requestErrorMessage(error);console.warn(error);render();}}
 }
 function bindRequests(){
  const on=(id,fn,event="change")=>{const el=root.querySelector("#"+id);if(el)el.addEventListener(event,()=>fn(el.value));};
@@ -769,7 +774,7 @@ function render() {
   if(!allowedView(current))current=canManage?"periods":"official";
   document.querySelector("#pageTitle").textContent = titles[current];
   document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===current));
-  root.innerHTML = current==="requests"?renderRequests({period:activePeriod,publication:officialPublication,publicationConnection,dailyConnection,events:dailyEvents,link:personalLinks[0],linkConnection:personalConnection,rows:requestRows,connection:requestConnection,form:requestForm,filter:requestFilter,manager:canManage,writable:canReviewRequests(),teacher:!canManage&&personalRole()==="professor",focused:entryRequest,canSubmit:canSubmitRequest()}):current==="daily"?renderDaily({inst:activeInstitution.name,p:activePeriod,publication:officialPublication,connection:publicationConnection==="ready"?dailyConnection:publicationConnection,events:dailyEvents,date:dailyDate,mode:dailyMode,id:dailyFilter,form:dailyForm,draft:state,manager:canManage,writable:canWriteDaily(),logo:institutionLogo,history:dailyHistoryData,historyRevisions:dailyHistoryRevisions,historyId:dailyHistoryId,historyConnection:dailyHistoryConnection,historyType:dailyHistoryType}):current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),officialPublication,publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage,{connection:dailyConnection,events:dailyEvents,date:dailyDate}):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
+  root.innerHTML = current==="requests"?renderRequests({period:activePeriod,publication:officialPublication,publicationConnection,dailyConnection,events:dailyEvents,link:personalLinks[0],linkConnection:personalConnection,rows:requestRows,connection:requestConnection,errorDetail:requestError,form:requestForm,filter:requestFilter,manager:canManage,writable:canReviewRequests(),teacher:!canManage&&personalRole()==="professor",focused:entryRequest,canSubmit:canSubmitRequest()}):current==="daily"?renderDaily({inst:activeInstitution.name,p:activePeriod,publication:officialPublication,connection:publicationConnection==="ready"?dailyConnection:publicationConnection,events:dailyEvents,date:dailyDate,mode:dailyMode,id:dailyFilter,form:dailyForm,draft:state,manager:canManage,writable:canWriteDaily(),logo:institutionLogo,history:dailyHistoryData,historyRevisions:dailyHistoryRevisions,historyId:dailyHistoryId,historyConnection:dailyHistoryConnection,historyType:dailyHistoryType}):current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),officialPublication,publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage,{connection:dailyConnection,events:dailyEvents,date:dailyDate}):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
     (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):
     current==="consultation"?renderConsultation(state,activeInstitution.name+" — "+(activePeriod?.name||"")+" — RASCUNHO (não oficial)",consultationFilters,false,institutionLogo):
     current==="spaces"?renderSpaces(state,canEdit):

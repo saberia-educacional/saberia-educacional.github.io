@@ -30,7 +30,7 @@ function requestCard(r,publication,manager,writable,teacher,focused,approvalRead
  (!same&&pending?'<div class="notice">A revisão vigente mudou ou está indisponível. Não é possível aprovar esta proposta sem novo envio.</div>':pending&&manager&&!approvalReady?'<div class="notice">A aprovação exige período aberto e revisão oficial confirmada.</div>':"")+
  (!pending?'<p class="muted">Decisão: '+esc(timestamp(r.decisionAt))+(r.decisionReason?" · "+esc(r.decisionReason):"")+(r.status==="aprovada"?" · Registrada no diário de alterações.":"")+'</p>':"")+actions+'</article>';
 }
-export function renderRequests({period,publication,publicationConnection,dailyConnection,events,link,linkConnection,rows,connection,form,filter,manager,writable,teacher,focused,canSubmit}){
+export function renderRequests({period,publication,publicationConnection,dailyConnection,events,link,linkConnection,rows,connection,errorDetail="",form,filter,manager,writable,teacher,focused,canSubmit}){
  const intro='<div class="page-intro"><div><h2>'+(manager?"Central de solicitações":"Minhas solicitações")+'</h2><p>'+(manager?"Analise as solicitações docentes; cada aprovação revalida conflitos e atualiza somente o horário por data.":"Solicite substituições, cancelamentos, reposições e remanejamentos.")+'</p></div><button class="btn btn-light" data-request="refresh">Atualizar</button></div>';
  if(!period)return intro+'<div class="notice">Selecione um período letivo.</div>';
  let formHTML="";
@@ -41,7 +41,7 @@ export function renderRequests({period,publication,publicationConnection,dailyCo
    formHTML='<div class="notice">'+esc(why)+'</div>';
   }
  }
- if(connection!=="ready")return intro+formHTML+'<div class="notice">'+(connection==="error"?"Não foi possível carregar as solicitações. Confira a conexão e as regras do Firebase.":"Carregando solicitações…")+'</div>';
+ if(connection!=="ready")return intro+formHTML+'<div class="notice">'+(connection==="error"?"Não foi possível carregar as solicitações. Confira a conexão e as regras do Firebase.":connection==="offline"?"Aguardando conexão com o servidor.":"Carregando solicitações…")+(connection==="error"&&errorDetail?'<br><small style="overflow-wrap:anywhere"><strong>Detalhe do Firebase:</strong> '+esc(errorDetail)+'</small>':"")+'</div>';
  const visible=rows.filter(r=>filter==="todas"||r.status===filter).sort((a,b)=>noticeTime(b.createdAt)-noticeTime(a.createdAt));
  return intro+formHTML+'<section class="panel"><div class="panel-head"><h3>'+(manager?"Solicitações recebidas":"Histórico de solicitações")+'</h3><small>'+rows.filter(r=>r.status==="pendente").length+' pendente(s)</small></div><div class="toolbar"><label for="requestFilter">Situação</label><select class="field" id="requestFilter">'+[["todas","Todas"],...Object.entries(STATUS)].map(([k,v])=>'<option value="'+k+'" '+(filter===k?"selected":"")+'>'+v+'</option>').join("")+'</select></div><div class="request-list">'+(visible.length?visible.map(r=>requestCard(r,publication,manager,writable,teacher,focused,period.status==="aberto"&&publicationConnection==="ready"&&publication?.status==="publicado")).join(""):'<div class="notice">Nenhuma solicitação neste filtro.</div>')+'</div></section>';
 }
