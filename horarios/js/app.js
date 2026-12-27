@@ -2,8 +2,8 @@ import { defaults } from "./storage.js?v=10";
 import { renderView, slotRow } from "./views.js?v=12";
 import { bindSchedule } from "./schedule.js?v=10";
 import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=10";
-import { generatePlan, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=10";
-import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=10";
+import { generatePlan, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=19";
+import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=19";
 import {renderConsultation,reportCSV,heading} from "./consultation.js?v=13";
 import {readTeacherFile,prepareImport,csvEncode,TEMPLATE_ROWS,HEADERS} from "./import-teachers.js?v=17";
 import {renderImport} from "./import-ui.js?v=17";
@@ -1040,7 +1040,7 @@ function render() {
     if(shift)shift.onchange=()=>{filters.shift=shift.value;render();};
   }
   if(current==="planning"){
-    const mode=root.querySelector("#generateMode");if(mode){mode.value=planningMode;mode.onchange=()=>{planningMode=mode.value;proposal=null;planError="";render()};}
+    const mode=root.querySelector("#generateMode");if(mode){if(planningMode==="optimize"&&!state.lessons.length)planningMode="preserve";mode.value=planningMode;mode.onchange=()=>{planningMode=mode.value;proposal=null;planError="";render()};}
     const sel=root.querySelector("#previewClass");if(sel)sel.onchange=()=>{previewClass=sel.value;render()};
   }
   if (current === "schedule") bindSchedule(root,state,{commit,toast,openLesson,generate,moveLesson,canEdit:()=>canEdit&&!busy});
@@ -1450,9 +1450,10 @@ async function planningAction(name,value){
     render();
     // Deixa a interface renderizar antes da busca limitada.
     await new Promise(r=>setTimeout(r,30));
+    let lastProgress=0,lastStage="";
     try{
-      const result=await generatePlan(snapshot,{preserve:mode==="preserve",cancelled:()=>token!==planToken||session!==sessionSerial||serial!==loadSerial,onProgress:(placed,total,attempt)=>{
-        if(token!==planToken)return;progress={text:placed+"/"+total+" aulas • tentativa "+attempt};if(current==="planning")render();
+      const result=await generatePlan(snapshot,{preserve:mode==="preserve",optimizeExisting:mode==="optimize",cancelled:()=>token!==planToken||session!==sessionSerial||serial!==loadSerial,onProgress:(placed,total,attempt,stage)=>{
+        if(token!==planToken)return;const now=performance.now();if(stage===lastStage&&now-lastProgress<120&&stage!=="done")return;lastStage=stage;lastProgress=now;progress={text:placed+"/"+total+" aulas • "+(stage==="repair"?"Realocando aulas pendentes":stage==="done"?"Validando proposta":stage==="refine"?"Refinando a distribuição e as janelas":"tentativa "+attempt)};if(current==="planning")render();
       }});
       if(token!==planToken||!result)return;
       if(planningFingerprint(state)!==planningFingerprint(snapshot))throw new Error("Os dados foram alterados. Gere uma nova proposta.");
@@ -1461,13 +1462,13 @@ async function planningAction(name,value){
     finally{if(token===planToken){progress=null;render();}}
     return;
   }
-  if(name==="apply"&&proposal){
+  if(name==="apply"&&proposal&&!proposal.noImprovement){
     const p=proposal,session=sessionSerial,serial=loadSerial,institutionId=activeInstitution.id;
     if(p.sourceFingerprint!==planningFingerprint(state)){resetPlanning();render();return toast("A grade mudou. Gere uma nova proposta.","error");}
     if(!p.allocated)return toast("Não há aulas alocadas para aplicar.","error");
     const errors=hardIssues(state,p.lessons,state.curriculum,{requireCurriculum:true});
     if(errors.length)return toast("Proposta inválida: "+errors[0].message,"error");
-    if(!confirm((p.complete?"Aplicar a proposta de "+p.allocated+" aulas?":"Aplicar proposta PARCIAL? Faltarão "+(p.total-p.allocated)+" aulas.")+" Isso atualizará apenas o rascunho do período selecionado."))return;
+    if(!confirm((p.complete?"Aplicar a proposta de "+p.allocated+" aulas?":"Aplicar proposta PARCIAL? Faltarão "+(p.total-p.allocated)+" aulas.")+(p.mode==="optimize"?" A otimização pode realocar aulas já existentes.":"")+" Isso atualizará apenas o rascunho do período selecionado."))return;
     try{
       // Detecta mudanças persistidas desde a geração; não substitui o controle de acesso do Firestore.
       const latest=await portal.schedule(institutionId,activePeriod?.id);
