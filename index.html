@@ -490,7 +490,7 @@ function openHorarios(view=pendingHorariosView,context=null){
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- const params=new URLSearchParams({integrado:'15'});if(requested)params.set('view',requested);
+ const params=new URLSearchParams({integrado:'15.1'});if(requested)params.set('view',requested);
  if(context){for(const k of ['institution','period','day','request','student'])if(context[k])params.set(k,String(context[k]));}
  frame.src='./horarios/?'+params.toString();host.appendChild(frame);document.body.appendChild(host);
  return true;
@@ -533,10 +533,15 @@ function dailyAuditRef(id,key,rev,eventId){return doc(db,'institution_schedule_p
 function dailyAuditCollection(id,key,rev){return collection(db,'institution_schedule_periods',id,'periods',key,'daily_changes',rev,'audit');}
 function scheduleRequestRef(id){return doc(db,'schedule_change_requests',id);}
 function requestQuery(institutionId,periodId,manager,uid){
+ // V15.1: escopo de segurança no servidor; o período é filtrado
+ // APÓS receber somente os documentos da instituição/autoria permitidas.
+ // Uma única igualdade para gestores evita dependência de índice composto.
  const filters=[where('institutionId','==',institutionId)];
- if(periodId)filters.push(where('periodId','==',periodId));
  if(!manager)filters.push(where('requesterUid','==',uid));
  return query(collection(db,'schedule_change_requests'),...filters);
+}
+function requestRowsForScope(docs,institutionId,periodId,manager,uid){
+ return docs.map(d=>({id:d.id,...d.data()})).filter(r=>r.institutionId===institutionId&&(!periodId||r.periodId===periodId)&&(manager||r.requesterUid===uid));
 }
 function cleanPeriod(input){
  const name=String(input.name||'').trim(),startDate=String(input.startDate||''),endDate=String(input.endDate||'');
@@ -773,7 +778,7 @@ window.getSaberiaHorariosSession=function(requester){
    const unsub=onSnapshot(requestQuery(id,key,manager,uid),{includeMetadataChanges:true},snap=>{
     if(closed)return;
     try{assertSession();if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){onData(null);return;}
-     onData(snap.docs.map(d=>({id:d.id,...d.data()})));
+     onData(requestRowsForScope(snap.docs,id,key,manager,uid));
     }catch(error){if(!closed)onError(error);}
    },error=>{if(!closed)onError(error);});
    const stop=()=>{closed=true;unsub();if(horariosRequestUnsubscribe===stop)horariosRequestUnsubscribe=null;};
@@ -1111,7 +1116,7 @@ async function refreshNotifications(){
       const n=requestNotice(r,inst.manager?'gestor':'professor',inst.name);
       if(n)items.push(n);
      }
-    }catch(error){errors.push('Solicitações indisponíveis em '+inst.name+'.');}
+    }catch(error){console.warn('Consulta de solicitações da instituição:',error);errors.push('Solicitações indisponíveis em '+inst.name+' ('+String(error?.code||'erro').slice(0,80)+').');}
    }
    if(!['professor','estudante','responsavel'].includes(inst.memberRole))continue;
    try{
