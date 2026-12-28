@@ -1,8 +1,8 @@
 import {contentHTML} from './math-content.js?v=5.1';
 import {esc} from './model.js?v=2.0';
 import {Q_TYPES,Q_DIFFICULTIES,cleanQuestionFilters,filterQuestions,questionDisciplines,safeQuestionImage} from './questions-model.js?v=3.1';
-import {MAX_PROOF_QUESTIONS,scoreUnits,pointsText,distributePoints,drawQuestions,readProof,snapshotQuestion} from './proofs-model.js?v=4.0';
-import {proofMarkup,openProofPrint} from './proofs-print.js?v=5.1';
+import {MAX_PROOF_QUESTIONS,scoreUnits,pointsText,distributePoints,drawQuestions,readProof,snapshotQuestion} from './proofs-model.js?v=5.4';
+import {proofMarkup,openProofPrint} from './proofs-print.js?v=5.4';
 const $=id=>document.getElementById(id);
 const clip=(s,n=180)=>String(s??'').length>n?String(s).slice(0,n-1)+'…':String(s??'');
 const btn=(a,label,id='',disabled=false,kind='secondary')=>'<button type="button" class="btn small '+kind+'" data-p="'+a+'"'+(id?' data-id="'+esc(id)+'"':'')+(disabled?' disabled data-p-disabled':'')+'>'+esc(label)+'</button>';

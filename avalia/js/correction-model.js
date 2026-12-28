@@ -1,6 +1,6 @@
 // V5.0 — no persistent grades. Always use the frozen proof and its displayed
 // permutations; never silently assume version A or a compressed student ID.
-import {orderedQuestions} from './proofs-model.js?v=4.0';
+import {orderedQuestions} from './proofs-model.js?v=5.4';
 export const LETTERS='ABCDE';
 export function reviewReading(reading,p){
  const single=x=>x?.state==='single'&&Number.isInteger(x.value);

@@ -1,7 +1,7 @@
 import {contentHTML,hasRich,mathCSS} from './math-content.js?v=5.1';
 import {esc} from './model.js?v=2.0';
 import {safeQuestionImage} from './questions-model.js?v=3.1';
-import {readProof,orderedQuestions,answerFor,pointsText} from './proofs-model.js?v=4.0';
+import {readProof,orderedQuestions,answerFor,pointsText} from './proofs-model.js?v=5.4';
 import {dateBR} from './planning.js?v=2.0';
 const safeLogo=v=>typeof v==='string'&&v.length<=180000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v)?v:'';
 const lines=s=>contentHTML(s);

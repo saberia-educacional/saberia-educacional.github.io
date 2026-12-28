@@ -1,9 +1,9 @@
 import {esc} from './model.js?v=2.0';
-import {readProof,pointsText} from './proofs-model.js?v=4.0';
+import {readProof,pointsText} from './proofs-model.js?v=5.4';
 import {readSheet,toGray} from './omr-engine.js?v=5.0';
 import {cardMarkup,openCardPrint,openCardsPrint} from './correction-card.js?v=5.3';
-import {LETTERS,reviewReading,manualReview} from './correction-model.js?v=5.0';
-import {resultPreview,manualPoints,readResult} from './results-model.js?v=5.3';
+import {LETTERS,reviewReading,manualReview} from './correction-model.js?v=5.4';
+import {resultPreview,manualPoints,readResult} from './results-model.js?v=5.4';
 import {contentHTML} from './math-content.js?v=5.1';
 const $=id=>document.getElementById(id);
 const btn=(act,label,kind='secondary',disabled=false,code='')=>'<button type="button" class="btn '+kind+'" data-c="'+act+'" '+(code?'data-code="'+esc(code)+'" ':'')+(disabled?'disabled':'')+'>'+esc(label)+'</button>';

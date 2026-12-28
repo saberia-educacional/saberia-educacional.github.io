@@ -1,5 +1,5 @@
 // Avalia+ V4 — question snapshots, points (integer cents) and stable forms.
-import {normalizeQuestion, Q_TYPES, safeQuestionImage} from './questions-model.js?v=3.1';
+import {normalizeQuestion, Q_TYPES, Q_DIFFICULTIES, safeQuestionImage} from './questions-model.js?v=3.1';
 import {decodeTargets} from './model.js?v=2.0';
 export const MAX_PROOF_QUESTIONS=60, MAX_PROOF_BYTES=650000;
 const text=(v,n,label,required=false)=>{const s=String(v??'').trim();if((required&&!s)||s.length>n)throw Error(label+': '+(required?'informe um valor de até ':'limite de ')+n+' caracteres.');return s;};
@@ -26,13 +26,20 @@ export function evaluationSnapshot(e){
 export function snapshotQuestion(q){
  if(!q||!validId(q.id)||!Number.isSafeInteger(q.version)||q.version<1)throw Error('Questão inválida. Atualize o banco.');
  const v=normalizeQuestion(q);
- return {id:q.id,sourceVersion:q.version,type:v.type,discipline:v.discipline,statement:v.statement,options:v.options,correctIndex:v.correctIndex,expectedAnswer:v.expectedAnswer,explanation:v.explanation,source:v.source,authorName:text(q.authorName,100,'Autoria',true),imageData:v.imageData,imageAlt:v.imageAlt};
+ return {id:q.id,sourceVersion:q.version,type:v.type,discipline:v.discipline,topic:v.topic,skill:v.skill,difficulty:v.difficulty,statement:v.statement,options:v.options,correctIndex:v.correctIndex,expectedAnswer:v.expectedAnswer,explanation:v.explanation,source:v.source,authorName:text(q.authorName,100,'Autoria',true),imageData:v.imageData,imageAlt:v.imageAlt};
 }
 function verifySnapshot(q){
  if(!q||!validId(q.id)||!Number.isSafeInteger(q.sourceVersion)||q.sourceVersion<1)throw Error('Cópia da questão inválida.');
  // Validate the frozen content without fetching a source that may be private now.
- const v=normalizeQuestion({...q,visibility:'pessoal',difficulty:'media'});
- return {...snapshotQuestion({...v,id:q.id,version:q.sourceVersion,authorName:q.authorName})};
+ if(Object.hasOwn(q,'difficulty')&&!Object.hasOwn(Q_DIFFICULTIES,q.difficulty))throw Error('Classificação da questão inválida.');
+ const difficulty=Object.hasOwn(Q_DIFFICULTIES,q.difficulty)?q.difficulty:'media';
+ const v=normalizeQuestion({...q,visibility:'pessoal',difficulty});
+ const snap=snapshotQuestion({...v,id:q.id,version:q.sourceVersion,authorName:q.authorName});
+ // Old snapshots did not retain these fields: never invent historical classification.
+ if(!Object.hasOwn(q,'difficulty'))delete snap.difficulty;
+ if(!Object.hasOwn(q,'topic'))delete snap.topic;
+ if(!Object.hasOwn(q,'skill'))delete snap.skill;
+ return snap;
 }
 function rng(seed){
  let a=seed>>>0;

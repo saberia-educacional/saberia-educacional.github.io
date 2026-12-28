@@ -1,5 +1,6 @@
-import {normalizeResult,readResult} from './results-model.js?v=5.3';
-import {validId,snapshotQuestion,normalizeProof,readProof} from './proofs-model.js?v=4.0';
+import {normalizeResult,readResult} from './results-model.js?v=5.4';
+import {normalizePlan,MAX_REPORT_PROOFS} from './analytics-model.js?v=5.4';
+import {validId,snapshotQuestion,normalizeProof,readProof} from './proofs-model.js?v=5.4';
 import {normalizeQuestion,canManageQuestion} from './questions-model.js?v=3.1';
 import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=2.0';
 export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
@@ -20,6 +21,8 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
  const assignment=(i,e,c)=>doc(db,'avalia_institutions',i,'exams',e,'card_assignments',c);
  const correctionRecords=(i,e)=>collection(db,'avalia_institutions',i,'exams',e,'corrections');
  const correctionRecord=(i,e,c)=>doc(db,'avalia_institutions',i,'exams',e,'corrections',c);
+ const interventions=(i,e)=>collection(db,'avalia_institutions',i,'exams',e,'interventions');
+ const intervention=(i,e,k)=>doc(db,'avalia_institutions',i,'exams',e,'interventions',k);
  const record=(i,id)=>doc(db,'avalia_institutions',i,'evaluations',id);
  const rows=s=>s.docs.map(d=>({...d.data(),id:d.id}));
  function close(){if(stopWatch){stopWatch();stopWatch=null;}frame=null;uid=null;document.getElementById('avalia-host')?.remove();}
@@ -27,7 +30,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
-  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=5.3.2';host.append(frame);document.body.append(host);return true;
+  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=5.4';host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
@@ -349,6 +352,41 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
     return data.sort((a,b)=>b.version-a.version);
    },
 
+   // Read only the author's proofs and current saved corrections. No
+   // institution-wide query or access to another author's private results.
+   async loadAnalytics(i,examIds){
+    await savePhase('DP-01',()=>context(i));
+    if(!Array.isArray(examIds)||examIds.length<1||examIds.length>MAX_REPORT_PROOFS||new Set(examIds).size!==examIds.length||examIds.some(id=>!validId(id)))throw Error('Selecione de 1 a '+MAX_REPORT_PROOFS+' provas.');
+    const out=[];
+    for(let from=0;from<examIds.length;from+=3){
+     const chunk=await Promise.all(examIds.slice(from,from+3).map(async id=>{
+      const exam=await ownProof(i,id);if(exam.status!=='pronta')throw Error('Prova indisponível: '+exam.title+'. Atualize a seleção.');
+      readProof(exam);
+      const [assigned,results,lock,plans]=await savePhase('DP-02',()=>Promise.all([list(assignments(i,id)),list(correctionRecords(i,id)),get(correctionLock(i,id)),list(interventions(i,id))]));
+      assert();return {exam,assigned,results,lock,plans};
+     }));out.push(...chunk);
+    }
+    assert();return out;
+   },
+   async saveIntervention(i,examId,input,existing=null,archived=false){
+    await savePhase('DP-01',()=>context(i));const exam=await ownProof(i,examId);
+    if(exam.status!=='pronta'||typeof archived!=='boolean')throw Error('Prova indisponível.');
+    const fields=normalizePlan(input);
+    if(existing&&(!validId(existing.id)||!Number.isSafeInteger(existing.version)||existing.version<1))throw Error('Plano desatualizado.');
+    const ref=existing?intervention(i,examId,existing.id):doc(interventions(i,examId));
+    await savePhase('DP-03',()=>runTransaction(db,async tx=>{
+     assert();const [xs,as,ps]=await Promise.all([tx.get(proof(i,examId)),tx.get(assignment(i,examId,fields.assignmentCode)),tx.get(ref)]);
+     const x=xs.exists()?xs.data():null,a=as.exists()?as.data():null,prior=ps.exists()?ps.data():null;
+     if(!x||x.institutionId!==i||x.createdBy!==capturedUid||x.status!=='pronta'||!a||a.proofId!==examId||a.institutionId!==i||a.createdBy!==capturedUid||!validId(a.studentUid)||!validId(a.classId)||a.code!==fields.assignmentCode)throw Error('Público da intervenção indisponível.');
+     if(existing?(!prior||prior.version!==existing.version||prior.createdBy!==capturedUid||prior.assignmentCode!==fields.assignmentCode||prior.targetType!==fields.targetType):!!prior)throw Error('Plano alterado em outra sessão. Atualize os resultados.');
+     if(!existing&&archived)throw Error('Novo plano não pode ser arquivado.');
+     const stamp=serverTimestamp(),version=(prior?.version??0)+1;
+     const payload={...fields,institutionId:i,proofId:examId,classId:a.classId,className:a.className,periodId:a.periodId,studentUid:fields.targetType==='estudante'?a.studentUid:'',studentName:fields.targetType==='estudante'?a.studentName:'',archived,createdBy:capturedUid,createdAt:prior?.createdAt??stamp,updatedBy:capturedUid,updatedAt:stamp,version};
+     tx.set(ref,payload);
+    }));
+    const saved=await get(ref);if(!saved||saved.version!==(existing?.version??0)+1)throw Error('Gravação não confirmada. Atualize a lista.');
+    return {...saved,id:ref.id};
+   },
    async loadProofs(i){
     await savePhase('PR-01',()=>context(i));
     return await savePhase('PR-02',()=>list(query(proofs(i),where('createdBy','==',capturedUid))));

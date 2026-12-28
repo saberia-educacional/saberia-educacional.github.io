@@ -1,8 +1,8 @@
 // Avalia+ V5.3 — persistent corrections. All points are integer hundredths.
 // The confirmed responses and teacher-awarded discursive scores are the source
 // of truth; summary fields are recomputed and checked against the frozen proof.
-import {readProof,orderedQuestions,validId} from './proofs-model.js?v=4.0';
-import {LETTERS,gradePreview} from './correction-model.js?v=5.0';
+import {readProof,orderedQuestions,validId} from './proofs-model.js?v=5.4';
+import {LETTERS,gradePreview} from './correction-model.js?v=5.4';
 export const RESULT_MAX_BYTES=125000;
 export const RESULT_FLAGS=['','Marcação duvidosa','Múltiplas marcações'];
 export const validCode=c=>typeof c==='string'&&/^\d{1,9}$/.test(c);
@@ -32,8 +32,8 @@ export function resultPreview(proof,review,discursive={}){
  const ds=details.filter(r=>r.type==='discursiva'),disEarned=ds.reduce((n,r)=>n+r.earned,0),pending=ds.filter(r=>r.manualScore===null).length;
  return {...g,rows:details,discursiveEarned:disEarned,pendingDiscursive:pending,finalPoints:pending?null:g.earned+disEarned,totalPoints:g.objectiveMax+g.discursiveMax};
 }
-export function normalizeResult(record,input){
- const proof=readProof(record);
+export function normalizeResult(record,input,verifiedProof=null){
+ const proof=verifiedProof||readProof(record);
  if(!validCode(input.code))throw Error('Informe o código numérico do estudante (1 a 9 dígitos).');
  const form=input.form;
  if(!Number.isInteger(form)||form<0||form>=proof.forms.length)throw Error('Selecione a versão da prova.');
@@ -66,10 +66,10 @@ export function normalizeResult(record,input){
  if(new TextEncoder().encode(content).length>RESULT_MAX_BYTES)throw Error('Resultado excede o limite. Reduza os comentários.');
  return {code:input.code,form,content,objectivePoints:g.earned,objectiveMax:g.objectiveMax,discursivePoints:g.discursiveEarned,discursiveMax:g.discursiveMax,pendingDiscursive:g.pendingDiscursive,finalPoints:g.finalPoints??-1};
 }
-export function readResult(record,saved){
+export function readResult(record,saved,verifiedProof=null){
  let data;try{data=JSON.parse(saved.content);}catch{throw Error('Resultado armazenado inválido.');}
  if(!data||data.schema!==1||!Array.isArray(data.discursive)||data.discursive.length!==record.questionCount)throw Error('Resultado armazenado inválido.');
- const normalized=normalizeResult(record,{...data,form:saved.form,code:saved.code});
+ const normalized=normalizeResult(record,{...data,form:saved.form,code:saved.code},verifiedProof);
  for(const k of ['code','form','objectivePoints','objectiveMax','discursivePoints','discursiveMax','pendingDiscursive','finalPoints'])if(normalized[k]!==saved[k])throw Error('Resultado armazenado inconsistente. Confira o histórico.');
  return {...JSON.parse(normalized.content),code:saved.code,form:saved.form,confirmed:true,idDoubt:false};
 }
