@@ -1,4 +1,4 @@
-import {createCorrectionUI} from './correction-ui.js?v=5.0';
+import {createCorrectionUI} from './correction-ui.js?v=5.3';
 import {createProofUI} from './proofs-ui.js?v=5.1';
 import {createQuestionUI} from './questions-ui.js?v=5.2';
 import {TYPES,STATUSES,SCOPES,MAX_TARGETS,esc,keyOf} from './model.js?v=2.0';
