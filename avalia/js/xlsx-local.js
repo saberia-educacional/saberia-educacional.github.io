@@ -74,7 +74,7 @@ function resolvePart(base,target){
  for(const n of target.replace(/^\//,'').split('/')){if(n==='..'){if(!parts.length)throw Error('Referência inválida.');parts.pop();}else if(n&&n!=='.')parts.push(n);}
  const path=parts.join('/');assert(validPath(path)&&path.startsWith('xl/'),'Referência de planilha não autorizada.');return path;
 }
-function readCells(doc,shared,maxRows=300){
+function readCells(doc,shared,maxRows=300,maxRowsMessage='A planilha contém linhas demais. Use até 250 questões por arquivo.'){
  const data=descendants(doc,'sheetData')[0];assert(data,'A planilha não contém dados.');
  const rows=[],seen=new Set();let rowCount=0,lastLine=0,cellCount=0;
  for(const r of children(data,'row')){
@@ -99,11 +99,11 @@ function readCells(doc,shared,maxRows=300){
    if((text||errors.length>prevErrors)&&pos.col>=80)throw Error('Há dados além das primeiras 80 colunas. Use a estrutura do modelo.');
    if(text)cells[pos.col]=text;
   }
-  if(cells.some(x=>String(x||'').trim())||errors.length){rows.push({line,cells:Array.from(cells,x=>x||''),errors});if(rows.length>maxRows)throw Error('A planilha contém linhas demais. Use até 250 questões por arquivo.');}
+  if(cells.some(x=>String(x||'').trim())||errors.length){rows.push({line,cells:Array.from(cells,x=>x||''),errors});if(rows.length>maxRows)throw Error(maxRowsMessage);}
  }
  return rows.sort((a,b)=>a.line-b.line);
 }
-export async function readXlsx(input,Parser=globalThis.DOMParser){
+export async function readXlsx(input,Parser=globalThis.DOMParser,options={}){
  const z=inspectZip(input),wbPath='xl/workbook.xml';
  const wb=xml(await z.read(wbPath),wbPath,Parser),rels=xml(await z.read('xl/_rels/workbook.xml.rels'),'relacionamentos',Parser);
  const relMap=new Map(),relList=descendants(rels,'Relationship');
@@ -111,8 +111,8 @@ export async function readXlsx(input,Parser=globalThis.DOMParser){
  const sheets=descendants(wb,'sheet').map(s=>({name:s.getAttribute('name')||'',rel:s.getAttributeNS?.('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')||s.getAttributeNS?.('http://purl.oclc.org/ooxml/officeDocument/relationships','id')||s.getAttribute('r:id')}));
  assert(sheets.length>0&&sheets.length<=100,'Nenhuma aba de planilha válida.');
  const folded=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
- const sheet=sheets.find(sh=>['questoes','questao','banco de questoes'].includes(folded(sh.name)))|| (sheets.length===1?sheets[0]:null);
- assert(sheet,'Não encontrei a aba Questões. Renomeie a aba de dados como Questões ou utilize o modelo.');
+ const sheet=sheets.find(sh=>(options.sheetNames||['questoes','questao','banco de questoes']).includes(folded(sh.name)))|| (sheets.length===1?sheets[0]:null);
+ assert(sheet,options.missingSheetMessage||'Não encontrei a aba Questões. Renomeie a aba de dados como Questões ou utilize o modelo.');
  const getSheet=async sh=>{
   const r=relMap.get(sh.rel);assert(r&&!r.external&&r.type.endsWith('/worksheet'),'Referência inválida para a aba '+sh.name+'.');
   return xml(await z.read(resolvePart(wbPath,r.target)),sh.name,Parser);
@@ -120,8 +120,8 @@ export async function readXlsx(input,Parser=globalThis.DOMParser){
  let shared=[];const ss=Array.from(relMap.values()).find(r=>r.type.endsWith('/sharedStrings')&&!r.external);
  const sharedPath=ss?resolvePart(wbPath,ss.target):z.entries.has('xl/sharedStrings.xml')?'xl/sharedStrings.xml':null;
  if(sharedPath){const doc=xml(await z.read(sharedPath),'textos compartilhados',Parser),items=descendants(doc,'si');assert(items.length<=30000,'A planilha contém textos compartilhados demais.');shared=items.map(richString);}
- const questions=readCells(await getSheet(sheet),shared,275);
- const imagesSheet=sheets.find(sh=>folded(sh.name)==='imagens');
+ const questions=readCells(await getSheet(sheet),shared,options.maxRows??275,options.maxRowsMessage);
+ const imagesSheet=options.includeImages===false?null:sheets.find(sh=>folded(sh.name)==='imagens');
  const images=imagesSheet?readCells(await getSheet(imagesSheet),shared,260):[];
  return {questions,images,sheetName:sheet.name};
 }
