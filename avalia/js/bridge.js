@@ -27,7 +27,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
-  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=5.3.1';host.append(frame);document.body.append(host);return true;
+  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=5.3.2';host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
@@ -231,18 +231,27 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
      await savePhase('CR-02',()=>setDoc(grant,{institutionId:c.id,teacherUid:capturedUid,periodId:e.periodId,classId:t.id,teacherId:a.targetId,revisionId:m.revisionId,lessonIndex:index,updatedAt:serverTimestamp()}));
     }
    }
-   const students=[];
+   const students=[],independent=[],associated=new Set();
+   for(const t of requested){
+    const refs=collection(db,'institution_schedule_periods',c.id,'periods',e.periodId,'student_roster');
+    const links=await savePhase('CR-03',()=>list(query(refs,where('targetId','==',t.id))));
+    for(const a of links){
+     if(a.institutionId!==c.id||a.periodId!==e.periodId||a.targetId!==t.id||a.studentUid!==a.id||!/^acad_[0-9a-f]{64}$/.test(a.studentUid)||typeof a.memberName!=='string'||!a.memberName.trim()||a.memberName.length>200)continue;
+     independent.push({studentUid:a.studentUid,studentName:a.memberName,classId:t.id,className:t.name,periodId:e.periodId,targetIndex:t.targetIndex});
+     if(validId(a.accountUid))associated.add(a.accountUid);
+    }
+   }
    for(const t of requested){
     const refs=collection(db,'institution_schedule_periods',c.id,'periods',e.periodId,'academic_links');
     const links=await savePhase('CR-03',()=>list(query(refs,where('kind','==','estudante'),where('targetId','==',t.id))));
-    for(const a of links){if(a.kind!=='estudante'||a.targetId!==t.id||a.userId!==a.id||!validId(a.userId)||a.membershipId!==c.id+'_'+a.userId||typeof a.memberName!=='string'||!a.memberName.trim()||a.memberName.length>200)continue;
+    for(const a of links){if(associated.has(a.userId)||a.kind!=='estudante'||a.targetId!==t.id||a.userId!==a.id||!validId(a.userId)||a.membershipId!==c.id+'_'+a.userId||typeof a.memberName!=='string'||!a.memberName.trim()||a.memberName.length>200)continue;
      // A gestão can check the membership directly. Teachers get only the
      // scoped academic link; the write rule also checks active membership.
      if(c.mode!=='teacher'){const m=await get(memRef(c.id,a.userId));if(m?.status!=='ativo'||m.memberRole!=='estudante'||m.institutionId!==c.id||m.userId!==a.userId)continue;}
      students.push({studentUid:a.userId,studentName:a.memberName,classId:t.id,className:t.name,periodId:e.periodId,targetIndex:t.targetIndex});
     }
    }
-   return students.sort((a,b)=>a.className.localeCompare(b.className,'pt-BR')||a.studentName.localeCompare(b.studentName,'pt-BR')||a.studentUid.localeCompare(b.studentUid));
+   return students.concat(independent).sort((a,b)=>a.className.localeCompare(b.className,'pt-BR')||a.studentName.localeCompare(b.studentName,'pt-BR')||a.studentUid.localeCompare(b.studentUid));
   }
   function codeCandidate(i,studentUid,attempt){
    // Deterministic sequence; registry enforces one-to-one uniqueness even
@@ -268,7 +277,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
       if(!l)tx.set(lockRef,{proofVersion,createdBy:capturedUid,createdAt:stamp});
       tx.set(ref,{...student,institutionId:i,proofId:exam.id,proofVersion,code,form,createdBy:capturedUid,createdAt:stamp});
      }));
-    }catch(e){if(e.codeCollision||e.code==='permission-denied'){if(attempt<7)continue;throw Error('Não foi possível confirmar o código institucional do estudante. Confira o vínculo ativo na turma e as regras do Firestore (CR-04).');}throw e;}
+    }catch(e){if(e.codeCollision||e.code==='permission-denied'){if(attempt<7)continue;throw Error('Não foi possível confirmar o código institucional do estudante. Confira o cadastro acadêmico ou vínculo na turma e as regras do Firestore (CR-04).');}throw e;}
     const a=await get(ref);if(!a||a.studentUid!==student.studentUid)throw Error('A emissão não foi confirmada. Atualize a lista antes de tentar novamente.');
     return {...a,id:code};
    }
