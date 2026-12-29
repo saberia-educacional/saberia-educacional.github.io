@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SABERIA — Professor Digital</title><link rel="stylesheet" href="./css/style.css?v=1.0"></head>
+<body>
+<section id="gate" class="gate"><img src="./logo-saberia.png" alt="SABERIA"><h1>Professor Digital</h1><p id="gateMessage">Conectando ao ambiente institucional…</p><button id="retry" class="primary">Tentar novamente</button><button id="gateBack" class="outline">Voltar ao SABERIA</button></section>
+<div id="shell" hidden>
+ <aside class="sidebar">
+  <div class="brand"><img src="./logo-saberia.png" alt="SABERIA"><strong>Professor Digital</strong></div>
+  <div class="nav-scroll"><nav id="nav" aria-label="Ambientes do professor"></nav></div>
+  <div class="side-footer"><button id="back" class="side-btn">← Voltar ao SABERIA</button><button id="logout" class="side-btn">Sair</button></div>
+ </aside>
+ <main>
+  <header class="topbar"><div><p class="eyebrow" id="institutionName"></p><h1 id="pageTitle">Visão geral</h1></div><div class="top-right"><img id="institutionLogo" hidden alt="Logo institucional"><div><strong id="userName"></strong><small id="role"></small></div><label class="institution-picker">Instituição<select id="institutionSelect" aria-label="Selecionar instituição"></select></label></div></header>
+  <div id="notice" class="notice" role="status" hidden></div>
+  <section id="content"></section>
+ </main>
+</div>
+<dialog id="editor" class="dialog"><form id="editForm"><header><h2 id="dialogTitle"></h2><button type="button" class="close" id="dialogClose" aria-label="Fechar">×</button></header><div id="fields" class="dialog-body"></div><p id="dialogError" class="notice error" role="alert" hidden></p><footer><button type="button" id="cancel" class="outline">Cancelar</button><button id="save" type="submit" class="primary">Salvar</button></footer></form></dialog>
+<dialog id="viewer" class="dialog"><header><h2 id="viewTitle">Consulta</h2><button type="button" class="close" id="viewerClose" aria-label="Fechar">×</button></header><div id="viewerBody" class="dialog-body"></div><footer><button id="viewerDone" class="outline">Fechar</button></footer></dialog>
+<script type="module" src="./js/app.js?v=1.0"></script>
+</body></html>

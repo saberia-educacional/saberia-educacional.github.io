@@ -1,5 +1,5 @@
 import {KINDS,CATALOGS,TITLES,DESCRIPTIONS,OPTIONS,defaultFor,suggestions,normalize,createId,quorumPreview,roleLabel,nameKey} from './model.js?v=8.0';
-import {createFlowUI,FLOW_VIEWS} from './flow-ui.js?v=8.0';
+import {createFlowUI,FLOW_VIEWS} from './flow-ui.js?v=8.4';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const yes=v=>v?'Sim':'Não';

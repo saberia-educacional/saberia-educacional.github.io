@@ -36,3 +36,16 @@ nenhuma permissão adicional de leitura/gravação do cliente é necessária.
 A consulta ao provedor pode gerar custos. O backend não foi implantado nem
 foram feitos testes reais com credenciais ou modelos externos. A síntese
 local é a alternativa sem API. Respostas generativas exigem revisão humana.
+
+## Professor Digital (V1)
+O mesmo codebase inclui o endpoint adicional professorAI, usando a mesma
+origem, configuração de modelo e segredo, mas com autenticação e limite de
+20 solicitações por usuário/dia próprios. Para ativá-lo, publique o codebase
+com ambos os exports (preserve funções já instaladas) e informe ao ambiente
+Professor Digital a URL HTTPS do endpoint professorAI no mesmo projeto.
+Não é necessário implantar se a síntese local for suficiente.
+O formulário transmite somente tema geral, componente, nível, objetivo e
+duração informados voluntariamente; NÃO preencha nomes, notas, laudos ou
+outros dados pessoais. O endpoint não consulta registros de estudantes. O
+serviço externo pode gerar custo; exija autorização institucional e revisão
+humana. Nenhum endpoint foi implantado ou testado com credenciais reais.

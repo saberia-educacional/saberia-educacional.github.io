@@ -17,7 +17,7 @@ export function createConselho({auth,db,sdk,approvedSession,preferredInstitution
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
   const host=document.createElement('div');host.id='conselho-host';
-  frame=document.createElement('iframe');frame.title='SABERIA Conselho de Classe';frame.src='./conselho/?integrado=8.0';
+  frame=document.createElement('iframe');frame.title='SABERIA Conselho de Classe';frame.src='./conselho/?integrado=8.4';
   host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
@@ -59,6 +59,7 @@ export function createConselho({auth,db,sdk,approvedSession,preferredInstitution
   }
   async function load(i){
    const c=await context(i);
+   try{const b=await get(doc(db,'institution_branding',i));const logo=b?.logoDataUrl;c.logo=typeof logo==='string'&&logo.length<=180000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo)?logo:'';}catch(e){assert();c.logo='';}
    if(c.mode==='representative')return {context:c,records:{settings:[],types:[],periods:[],roles:[],criteria:[],templates:[]}};
    const [general,...catalogs]=await Promise.all([get(ref(i,'settings','general')),...CATALOGS.map(k=>list(col(i,k)))]);
    const records={settings:general?[readRecord('settings','general',general,i)]:[]};
