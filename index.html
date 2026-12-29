@@ -243,7 +243,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
  <article class="service"><div class="service-top"><div class="service-icon purple">♧</div><span class="service-tag">ACESSIBILIDADE</span></div><h3>Educação Inclusiva</h3><p>Recursos, orientações e estratégias para acessibilidade, desenho universal, adaptações e apoio às diferenças.</p><button onclick="openService('inclusao')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon yellow">🎮</div><span class="service-tag">APRENDER BRINCANDO</span></div><h3>Laboratório de Jogos</h3><p>Jogos educativos, desafios interativos e experiências lúdicas para desenvolver habilidades e conceitos.</p><button onclick="openService('jogos')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon teal">🏫</div><span class="service-tag">GESTÃO</span></div><h3>Escola Conectada</h3><p>Ambiente institucional para comunicação, organização pedagógica, projetos, equipes e acompanhamento escolar.</p><button onclick="openService('escola')">Explorar ambiente →</button></article>
- <article class="service"><div class="service-top"><div class="service-icon teal">◷</div><span class="service-tag">GESTÃO</span></div><h3>SABERIA HORÁRIOS</h3><p>Organize cadastros acadêmicos, monte grades e consulte horários da sua instituição.</p><button onclick="openHorariosEntry()">Acessar horários →</button></article>
+ <article class="service"><div class="service-top"><div class="service-icon teal">◷</div><span class="service-tag">GESTÃO</span></div><h3>Saberia Horários</h3><p>Organize cadastros acadêmicos, monte grades e consulte horários da sua instituição.</p><button onclick="openHorariosEntry()">Acessar horários →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon teal">▤</div><span class="service-tag">GESTÃO PEDAGÓGICA</span></div><h3>Conselho de Classe</h3><p>Planeje, conduza e acompanhe os conselhos de classe e suas intervenções pedagógicas.</p><button onclick="openConselhoEntry()">Acessar Conselho →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon yellow">🛍️</div><span class="service-tag">OPORTUNIDADES</span></div><h3>Marketplace Educacional</h3><p>Espaço para descobrir e oferecer materiais, cursos, serviços, soluções e produtos para a educação.</p><button onclick="openService('marketplace')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon teal">🤝</div><span class="service-tag">COLABORAÇÃO</span></div><h3>Comunidade SABERIA</h3><p>Conecte educadores, estudantes, famílias, instituições e especialistas para trocar experiências e construir projetos.</p><button onclick="openService('comunidade')">Explorar ambiente →</button></article>
@@ -299,7 +299,8 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
     <button onclick="showAppSection('perfil')">◉ &nbsp; Meu perfil</button>
     <button id="admin-nav" style="display:none" onclick="showAdminPanel()">⚙ &nbsp; Administração</button>
     <button id="institution-manager-nav" style="display:none" onclick="loadInstitutionManagerPanel()">▣ &nbsp; Gestão institucional</button>
-    <button onclick="openAppModule('horarios')">◷ &nbsp; SABERIA HORÁRIOS</button>
+    <button onclick="openAppModule('horarios')">◷ &nbsp; Saberia Horários</button>
+    <button onclick="openAppModule('avalia')">✓ &nbsp; Avalia +</button>
     <button onclick="openAppModule('conselho')">▤ &nbsp; Conselho de Classe</button>
    </nav>
    <div class="app-side-bottom"><button onclick="showPublicSite()">↗ Ver site público</button><button onclick="firebaseLogout()">⇥ Sair da conta</button></div>
@@ -582,7 +583,7 @@ function openHorarios(view=pendingHorariosView,context=null){
  if(horariosFrame&&horariosSessionUid===auth.currentUser.uid)return true;
  closeHorarios();
  const host=document.createElement('div');host.id='horarios-host';
- const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='SABERIA HORÁRIOS';
+ const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='Saberia Horários';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
  const params=new URLSearchParams({integrado:'20'});if(requested)params.set('view',requested);if(shared)params.set('share',shared);
  if(context){for(const k of ['institution','period','day','request','student'])if(context[k])params.set(k,String(context[k]));}
@@ -1487,7 +1488,7 @@ function appHomeMarkup(){
  ${admin?`<h2 class="app-section-title">Gestão da plataforma</h2><div class="app-panel"><strong style="color:#173d69">Administração geral</strong><p style="font-size:13px;color:#64748b">Acesse a área administrativa para acompanhar a estrutura e preparar a gestão de usuários, instituições e módulos.</p><button class="app-action" onclick="showAdminPanel()">Abrir administração →</button></div>`:''}`;
 }
 function moduleCards(){
- const list=[['professor','🧑‍🏫','Professor Digital','Planejamento, turmas e materiais didáticos.'],['ia','✧','IA Educacional','Assistência inteligente para ensinar e aprender.'],['biblioteca','📚','Biblioteca Digital','Acervo, pesquisa e compartilhamento.'],['academia','🎓','Academia SABERIA','Cursos e trilhas formativas.'],['avalia','✓','Avalia+','Avaliações, questões e resultados.'],['inclusao','♧','Educação Inclusiva','Acessibilidade e estratégias inclusivas.'],['jogos','🎮','Laboratório de Jogos','Aprendizagem lúdica e interativa.'],['escola','🏫','Escola Conectada','Gestão e comunicação institucional.'],['marketplace','🛍️','Marketplace Educacional','Materiais, cursos e serviços.'],['comunidade','🤝','Comunidade SABERIA','Conexões e projetos colaborativos.'],['horarios','◷','SABERIA HORÁRIOS','Cadastros acadêmicos, montagem e consulta dos horários institucionais.'],['conselho','▤','Conselho de Classe','Configurações institucionais e acompanhamento pedagógico.']];
+ const list=[['professor','🧑‍🏫','Professor Digital','Planejamento, turmas e materiais didáticos.'],['ia','✧','IA Educacional','Assistência inteligente para ensinar e aprender.'],['biblioteca','📚','Biblioteca Digital','Acervo, pesquisa e compartilhamento.'],['academia','🎓','Academia SABERIA','Cursos e trilhas formativas.'],['avalia','✓','Avalia+','Avaliações, questões e resultados.'],['inclusao','♧','Educação Inclusiva','Acessibilidade e estratégias inclusivas.'],['jogos','🎮','Laboratório de Jogos','Aprendizagem lúdica e interativa.'],['escola','🏫','Escola Conectada','Gestão e comunicação institucional.'],['marketplace','🛍️','Marketplace Educacional','Materiais, cursos e serviços.'],['comunidade','🤝','Comunidade SABERIA','Conexões e projetos colaborativos.'],['horarios','◷','Saberia Horários','Cadastros acadêmicos, montagem e consulta dos horários institucionais.'],['conselho','▤','Conselho de Classe','Configurações institucionais e acompanhamento pedagógico.']];
  return list.map(x=>`<button class="app-module" onclick="openAppModule('${x[0]}')"><div class="ico">${x[1]}</div><strong>${x[2]}</strong><span>${x[3]}</span></button>`).join('');
 }
 function showAppHome(){document.getElementById('app-page-title').textContent='Visão geral';document.getElementById('app-view').innerHTML=appHomeMarkup();setActiveNav(0)}
@@ -1788,7 +1789,7 @@ async function loadInvitationBatchData(){
   const data=[];for(const p of opened){requireSession(uid);const draft=await getDocFromServer(draftsRef(inst.id,p.id));if(draft.exists())data.push({...p,classes:draft.data().data?.classes||[]});}
   catalog=catalogFrom(data);
   if(!catalog.length)catalogWarning='Nenhum período letivo aberto com rascunho disponível. Convites sem turma continuam disponíveis.';
-  else if(!catalog.some(p=>p.classes.length))catalogWarning='Nenhuma turma disponível. Cadastre as turmas no SABERIA Horários ou importe convites sem turma.';
+  else if(!catalog.some(p=>p.classes.length))catalogWarning='Nenhuma turma disponível. Cadastre as turmas no Saberia Horários ou importe convites sem turma.';
  }catch(e){requireSession(uid);catalogWarning='Não foi possível consultar as turmas. Você pode criar convites sem pré-vínculo; confira os períodos em Horários.';}
  requireSession(uid);if(!approvedSession()||managerInstitution?.id!==inst.id)throw Error('A sessão institucional mudou.');
  return {uid,institutionId:inst.id,institutionName:inst.name,email:auth.currentUser.email,catalog,catalogWarning,members:memberSnap.docs.map(d=>d.data()).filter(m=>m.institutionId===inst.id),invitations:invitationSnap.docs.map(d=>d.data()).filter(i=>i.institutionId===inst.id)};
