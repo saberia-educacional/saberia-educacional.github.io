@@ -139,6 +139,8 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 
 
 /* Módulo integrado: a página principal conserva a sessão Firebase ativa. */
+#conselho-host{position:fixed;inset:0;z-index:10001;display:flex;background:#f4f6fa}
+#conselho-host iframe{width:100%;height:100%;border:0;display:block}
 #avalia-host{position:fixed;inset:0;z-index:10001;display:flex;background:#f4f6fa}
 #avalia-host iframe{width:100%;height:100%;border:0;display:block}
 #horarios-host{position:fixed;inset:0;z-index:10001;display:flex;background:#f4f6fa}
@@ -229,7 +231,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
   <svg class="book" viewBox="0 0 240 170" fill="none" aria-label="Livro aberto conectado por nós"><path d="M15 35C54 20 91 31 120 52v100C87 130 51 122 15 137V35Z" fill="#2876B8"/><path d="M225 35c-39-15-76-4-105 17v100c33-22 69-30 105-15V35Z" fill="#19A88A"/><path d="M120 52v100" stroke="#173D69" stroke-width="5"/><path d="M34 55c24-7 48-3 67 7M34 77c24-7 48-3 67 7M206 55c-24-7-48-3-67 7M206 77c-24-7-48-3-67 7" stroke="white" stroke-width="4" stroke-linecap="round" opacity=".8"/><path d="M120 18 76 5M120 18l44-13M120 18v-13" stroke="#173D69" stroke-width="3" stroke-linecap="round"/><circle cx="76" cy="5" r="7" fill="#F2B84B"/><circle cx="164" cy="5" r="7" fill="#F2B84B"/><circle cx="120" cy="5" r="7" fill="#2876B8"/></svg>
  </div><div class="float f1"><b>+ Conhecimento</b>Aprender sempre</div><div class="float f2"><b>∞ Possibilidades</b>Caminhos para cada pessoa</div><div class="float f3"><b>♡ Conexões</b>Construir em comunidade</div></div>
 </div></section>
-<div class="container"><div class="stats"><div class="stat"><strong>11</strong><span>ambientes integrados</span></div><div class="stat"><strong>1</strong><span>ecossistema conectado</span></div><div class="stat"><strong>Todos</strong><span>os públicos da educação</span></div><div class="stat"><strong>∞</strong><span>possibilidades de aprender</span></div></div></div>
+<div class="container"><div class="stats"><div class="stat"><strong>12</strong><span>ambientes integrados</span></div><div class="stat"><strong>1</strong><span>ecossistema conectado</span></div><div class="stat"><strong>Todos</strong><span>os públicos da educação</span></div><div class="stat"><strong>∞</strong><span>possibilidades de aprender</span></div></div></div>
 
 <section class="section" id="solucoes"><div class="container"><div class="section-head"><div class="kicker">O ecossistema SABERIA</div><h2>Onze ambientes. Um universo de possibilidades.</h2><p>Ferramentas e serviços que se complementam para apoiar a jornada de quem ensina, aprende, pesquisa, empreende e transforma a educação.</p></div>
 <div class="grid">
@@ -242,6 +244,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
  <article class="service"><div class="service-top"><div class="service-icon yellow">🎮</div><span class="service-tag">APRENDER BRINCANDO</span></div><h3>Laboratório de Jogos</h3><p>Jogos educativos, desafios interativos e experiências lúdicas para desenvolver habilidades e conceitos.</p><button onclick="openService('jogos')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon teal">🏫</div><span class="service-tag">GESTÃO</span></div><h3>Escola Conectada</h3><p>Ambiente institucional para comunicação, organização pedagógica, projetos, equipes e acompanhamento escolar.</p><button onclick="openService('escola')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon teal">◷</div><span class="service-tag">GESTÃO</span></div><h3>SABERIA HORÁRIOS</h3><p>Organize cadastros acadêmicos, monte grades e consulte horários da sua instituição.</p><button onclick="openHorariosEntry()">Acessar horários →</button></article>
+ <article class="service"><div class="service-top"><div class="service-icon teal">▤</div><span class="service-tag">GESTÃO PEDAGÓGICA</span></div><h3>Conselho de Classe</h3><p>Configure os parâmetros institucionais para a análise e o acompanhamento pedagógico dos estudantes.</p><button onclick="openConselhoEntry()">Acessar Conselho →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon yellow">🛍️</div><span class="service-tag">OPORTUNIDADES</span></div><h3>Marketplace Educacional</h3><p>Espaço para descobrir e oferecer materiais, cursos, serviços, soluções e produtos para a educação.</p><button onclick="openService('marketplace')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon teal">🤝</div><span class="service-tag">COLABORAÇÃO</span></div><h3>Comunidade SABERIA</h3><p>Conecte educadores, estudantes, famílias, instituições e especialistas para trocar experiências e construir projetos.</p><button onclick="openService('comunidade')">Explorar ambiente →</button></article>
 </div></div></section>
@@ -297,6 +300,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
     <button id="admin-nav" style="display:none" onclick="showAdminPanel()">⚙ &nbsp; Administração</button>
     <button id="institution-manager-nav" style="display:none" onclick="loadInstitutionManagerPanel()">▣ &nbsp; Gestão institucional</button>
     <button onclick="openAppModule('horarios')">◷ &nbsp; SABERIA HORÁRIOS</button>
+    <button onclick="openAppModule('conselho')">▤ &nbsp; Conselho de Classe</button>
    </nav>
    <div class="app-side-bottom"><button onclick="showPublicSite()">↗ Ver site público</button><button onclick="firebaseLogout()">⇥ Sair da conta</button></div>
   </aside>
@@ -315,6 +319,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebas
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction, orderBy, limit } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
+import {createConselho} from "./conselho/js/bridge.js?v=1.0";
 import {createAvalia} from "./avalia/js/bridge.js?v=5.4";
 import {mountAcademicStudents} from "./institucional/js/students-ui.js?v=5.3.2";
 import {createAcademicStudentsStore} from "./institucional/js/students-store.js?v=5.3.2";
@@ -345,7 +350,7 @@ let authEpoch = 0;
 let authOperation = false;
 let managerInstitution=null,managerMembers=[];
 function clearAccessContext(){
- avalia.close();resetNotifications();resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
+ conselho.close();avalia.close();resetNotifications();resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
  window.adminUsersCache=[];window.saberiaInstitutions=[];window.saberiaApprovedUsers=[];
  window.saberiaInstitutionMemberships=[];window.saberiaAllUsers=[];window.saberiaManagerScopes=[];
  const nav=document.getElementById('admin-nav');if(nav)nav.style.display='none';
@@ -496,6 +501,27 @@ async function loadProfileLogo(){
 // O link direto do módulo regressa à página principal com esta intenção.
 let pendingModule=new URLSearchParams(window.location.search).get('modulo');
 let pendingAvalia=pendingModule==='avalia';
+let pendingConselho=pendingModule==='conselho';
+const conselho=createConselho({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,serverTimestamp,runTransaction,onSnapshot,orderBy,limit},approvedSession,preferredInstitution:()=>dashboardBrandId,back:()=>showAppHome(),logout:()=>window.firebaseLogout()});
+window.getSaberiaConselhoSession=requester=>conselho.connect(requester);
+function clearConselhoIntent(){
+ pendingConselho=false;const url=new URL(window.location.href);
+ if(url.searchParams.get('modulo')==='conselho'){url.searchParams.delete('modulo');history.replaceState(null,'',url);}
+}
+function openConselho(){
+ if(!approvedSession())return false;
+ closeHorarios();avalia.close();clearAvaliaIntent();clearHorariosIntent();clearConselhoIntent();return conselho.open();
+}
+window.openConselhoEntry=function(){
+ pendingConselho=true;
+ if(approvedSession()){
+  if(!document.getElementById('app-dashboard').classList.contains('active'))renderDashboard(auth.currentUser,currentProfile);
+  else openConselho();
+  return;
+ }
+ if(auth.currentUser){renderAccount(auth.currentUser,currentProfile);return;}
+ openModal('login');
+};
 const avalia=createAvalia({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot},approvedSession,preferredInstitution:()=>dashboardBrandId,back:()=>showAppHome(),logout:()=>window.firebaseLogout()});
 window.getSaberiaAvaliaSession=requester=>avalia.connect(requester);
 function clearAvaliaIntent(){
@@ -504,7 +530,7 @@ function clearAvaliaIntent(){
 }
 function openAvalia(){
  if(!approvedSession())return false;
- closeHorarios();clearHorariosIntent();clearAvaliaIntent();return avalia.open();
+ conselho.close();clearConselhoIntent();closeHorarios();clearHorariosIntent();clearAvaliaIntent();return avalia.open();
 }
 window.openAvaliaEntry=function(){
  pendingAvalia=true;
@@ -550,7 +576,7 @@ function closeHorarios(){
 }
 function openHorarios(view=pendingHorariosView,context=null){
  if(!approvedSession())return false;
- avalia.close();clearAvaliaIntent();
+ conselho.close();clearConselhoIntent();avalia.close();clearAvaliaIntent();
  const shared=pendingHorariosShare,personal=view==="personal",requested=shared?"shared":["personal","requests","daily"].includes(view)?view:"";
  clearHorariosIntent(!!shared);
  if(horariosFrame&&horariosSessionUid===auth.currentUser.uid)return true;
@@ -1268,7 +1294,7 @@ window.firebaseResetPassword=async function(){
  try{await sendPasswordResetEmail(auth,email);authMessage('Enviamos um link de recuperação para seu e-mail. Verifique também a caixa de spam.');}
  catch(error){authMessage(friendlyAuthError(error),true);}
 };
-window.firebaseLogout=async function(){try{closeHorarios();clearHorariosIntent();avalia.close();clearAvaliaIntent();clearAccessContext();++authEpoch;await signOut(auth);document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');closeModal();toast('Você saiu da sua conta.');}catch(error){toast(friendlyAuthError(error));}};
+window.firebaseLogout=async function(){try{conselho.close();clearConselhoIntent();closeHorarios();clearHorariosIntent();avalia.close();clearAvaliaIntent();clearAccessContext();++authEpoch;await signOut(auth);document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');closeModal();toast('Você saiu da sua conta.');}catch(error){toast(friendlyAuthError(error));}};
 function jsValue(value){return escapeHtml(JSON.stringify(String(value)));}
 function escapeHtml(value=''){return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function renderAccount(user,profile){
@@ -1450,23 +1476,25 @@ function renderDashboard(user,profile){
  resetNotifications();showAppHome();loadDashboardBranding(user.uid);
  if(pendingHorarios)openHorarios();
  else if(pendingAvalia)openAvalia();
+ else if(pendingConselho)openConselho();
 }
 function appHomeMarkup(){
  const admin=adminSession();
  return `<section class="app-welcome"><h2>Olá, ${escapeHtml(currentProfile?.name||'educador(a)')}! 👋</h2><p>Bem-vindo(a) ao seu espaço SABERIA. Explore os ambientes disponíveis, descubra recursos e acompanhe sua jornada de aprendizagem e colaboração.</p></section>
- <div class="app-stats"><div class="app-stat"><strong>11</strong><span>Ambientes do ecossistema</span></div><div class="app-stat"><strong>${admin?'Administrador':'Ativo'}</strong><span>Seu nível de acesso</span></div><div class="app-stat"><strong>∞</strong><span>Possibilidades de aprender</span></div></div>
+ <div class="app-stats"><div class="app-stat"><strong>12</strong><span>Ambientes do ecossistema</span></div><div class="app-stat"><strong>${admin?'Administrador':'Ativo'}</strong><span>Seu nível de acesso</span></div><div class="app-stat"><strong>∞</strong><span>Possibilidades de aprender</span></div></div>
  <div class="app-panel" style="margin:0 0 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap"><div><strong style="color:#173d69">Meu horário</strong><p style="font-size:13px;color:#64748b;margin:6px 0">Consulte sua grade oficial ou a dos estudantes sob sua responsabilidade.</p></div><button class="app-action" onclick="openAppModule('meu-horario')">Abrir meu horário →</button></div>
  <h2 class="app-section-title">Explore seus ambientes</h2><div class="app-modules">${moduleCards()}</div>
  ${admin?`<h2 class="app-section-title">Gestão da plataforma</h2><div class="app-panel"><strong style="color:#173d69">Administração geral</strong><p style="font-size:13px;color:#64748b">Acesse a área administrativa para acompanhar a estrutura e preparar a gestão de usuários, instituições e módulos.</p><button class="app-action" onclick="showAdminPanel()">Abrir administração →</button></div>`:''}`;
 }
 function moduleCards(){
- const list=[['professor','🧑‍🏫','Professor Digital','Planejamento, turmas e materiais didáticos.'],['ia','✧','IA Educacional','Assistência inteligente para ensinar e aprender.'],['biblioteca','📚','Biblioteca Digital','Acervo, pesquisa e compartilhamento.'],['academia','🎓','Academia SABERIA','Cursos e trilhas formativas.'],['avalia','✓','Avalia+','Avaliações, questões e resultados.'],['inclusao','♧','Educação Inclusiva','Acessibilidade e estratégias inclusivas.'],['jogos','🎮','Laboratório de Jogos','Aprendizagem lúdica e interativa.'],['escola','🏫','Escola Conectada','Gestão e comunicação institucional.'],['marketplace','🛍️','Marketplace Educacional','Materiais, cursos e serviços.'],['comunidade','🤝','Comunidade SABERIA','Conexões e projetos colaborativos.'],['horarios','◷','SABERIA HORÁRIOS','Cadastros acadêmicos, montagem e consulta dos horários institucionais.']];
+ const list=[['professor','🧑‍🏫','Professor Digital','Planejamento, turmas e materiais didáticos.'],['ia','✧','IA Educacional','Assistência inteligente para ensinar e aprender.'],['biblioteca','📚','Biblioteca Digital','Acervo, pesquisa e compartilhamento.'],['academia','🎓','Academia SABERIA','Cursos e trilhas formativas.'],['avalia','✓','Avalia+','Avaliações, questões e resultados.'],['inclusao','♧','Educação Inclusiva','Acessibilidade e estratégias inclusivas.'],['jogos','🎮','Laboratório de Jogos','Aprendizagem lúdica e interativa.'],['escola','🏫','Escola Conectada','Gestão e comunicação institucional.'],['marketplace','🛍️','Marketplace Educacional','Materiais, cursos e serviços.'],['comunidade','🤝','Comunidade SABERIA','Conexões e projetos colaborativos.'],['horarios','◷','SABERIA HORÁRIOS','Cadastros acadêmicos, montagem e consulta dos horários institucionais.'],['conselho','▤','Conselho de Classe','Configurações institucionais e acompanhamento pedagógico.']];
  return list.map(x=>`<button class="app-module" onclick="openAppModule('${x[0]}')"><div class="ico">${x[1]}</div><strong>${x[2]}</strong><span>${x[3]}</span></button>`).join('');
 }
 function showAppHome(){document.getElementById('app-page-title').textContent='Visão geral';document.getElementById('app-view').innerHTML=appHomeMarkup();setActiveNav(0)}
 function showAppModules(){document.getElementById('app-page-title').textContent='Meus ambientes';document.getElementById('app-view').innerHTML=`<p style="color:#64748b;font-size:13px">Selecione um dos ambientes para conhecer seus recursos e a proposta de utilização.</p><div class="app-modules">${moduleCards()}</div>`;setActiveNav(1)}
 function setActiveNav(index){document.querySelectorAll('.app-nav button').forEach((b,i)=>b.classList.toggle('active',i===index))}
 function openAppModule(id){
+ if(id==='conselho'){window.openConselhoEntry();return;}
  if(id==='avalia'){window.openAvaliaEntry();return;}
  if(id==='horarios'||id==='meu-horario'){
   if(!approvedSession()){toast('Entre com uma conta aprovada para acessar os horários.');return;}
@@ -2024,7 +2052,7 @@ window.deactivateInstitutionMembership=async function(id){
  catch(error){console.error('Erro ao encerrar vínculo:',error);toast('Não foi possível encerrar o vínculo. Confira as regras do Firestore.');}
 };
 
-function showPublicSite(){closeHorarios();avalia.close();clearAvaliaIntent();resetNotifications();document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');window.scrollTo({top:0,behavior:'smooth'});}
+function showPublicSite(){conselho.close();clearConselhoIntent();closeHorarios();avalia.close();clearAvaliaIntent();resetNotifications();document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');window.scrollTo({top:0,behavior:'smooth'});}
 Object.assign(window,{showAppHome,showAppModules,showAppSection,showAdminPanel,showPublicSite,openAppModule});
 window.addEventListener('hashchange',()=>{if(auth.currentUser&&currentProfile?.status==='aprovado')renderDashboard(auth.currentUser,currentProfile)});
 onAuthStateChanged(auth,async user=>{
@@ -2032,7 +2060,7 @@ onAuthStateChanged(auth,async user=>{
  if(user&&authOperation&&currentProfileUid===user.uid)return;
  closeHorarios();clearAccessContext();
  document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');
- if(!user){if((pendingHorarios||pendingAvalia)&&!authOperation)openModal('login');return;}
+ if(!user){if((pendingHorarios||pendingAvalia||pendingConselho)&&!authOperation)openModal('login');return;}
  if(authOperation)return;
  try{const snap=await getDoc(doc(db,'users',user.uid));if(epoch!==authEpoch||auth.currentUser?.uid!==user.uid||authOperation)return;renderAccount(user,setProfile(user,snap.exists()?snap.data():null));}
  catch(error){console.error(error);toast('Não foi possível carregar seu perfil. Atualize a página.');}

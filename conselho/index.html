@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>SABERIA | Conselho de Classe</title>
+ <link rel="stylesheet" href="css/style.css?v=1.0">
+</head>
+<body>
+<section id="gate" class="gate">
+ <div class="gate-card"><img src="logo-saberia.png" alt="SABERIA Educacional"><h1>Conselho de Classe</h1><p id="gateMessage" role="status">Verificando a sessão institucional…</p><div class="gate-actions"><button class="btn primary" id="retry" hidden>Tentar novamente</button><a href="../" id="gateBack" target="_top" class="btn secondary">Voltar ao Saberia</a></div></div>
+</section>
+<div id="shell" class="shell" hidden>
+ <aside id="sidebar" class="sidebar">
+  <button class="nav mobile-close" id="closeMenu">← Fechar menu</button>
+  <div class="brand"><img src="logo-saberia.png" alt="SABERIA Educacional"></div>
+  <div class="module"><span class="module-icon" aria-hidden="true">▤</span><strong>Conselho de<br>Classe</strong></div>
+  <div class="side-institution"><small>Instituição selecionada</small><strong id="sideInstitution"></strong></div>
+  <nav aria-label="Navegação do Conselho de Classe">
+   <button class="nav active" data-view="dashboard"><span aria-hidden="true">▦</span> Painel geral</button>
+   <small class="nav-heading">CONFIGURAÇÃO INSTITUCIONAL</small>
+   <button class="nav" data-view="settings"><span aria-hidden="true">⚙</span> Regras gerais</button>
+   <button class="nav" data-view="types"><span aria-hidden="true">▤</span> Tipos de conselho</button>
+   <button class="nav" data-view="periods"><span aria-hidden="true">◷</span> Períodos avaliativos</button>
+   <button class="nav" data-view="roles"><span aria-hidden="true">♧</span> Composição e funções</button>
+   <button class="nav" data-view="criteria"><span aria-hidden="true">✓</span> Critérios pedagógicos</button>
+  </nav>
+  <button class="nav back" id="back">← Voltar ao Saberia</button>
+  <small class="sidebar-footer">CONSELHO DE CLASSE · V1.0</small>
+ </aside>
+ <main class="main">
+  <header class="topbar">
+   <button id="openMenu" class="btn secondary mobile-menu" aria-label="Abrir menu" aria-expanded="false">☰</button>
+   <div class="heading"><h1 id="pageTitle">Painel geral</h1><p id="institutionName"></p></div>
+   <div class="top-actions"><label class="picker-label">Instituição<select id="institutionPicker" aria-label="Selecionar instituição"></select></label><div class="account"><strong id="userName"></strong><small id="accessRole"></small></div><button id="reload" class="btn secondary">Atualizar</button><button id="logout" class="btn secondary">Sair</button></div>
+  </header>
+  <div id="notice" role="status" hidden></div>
+  <div id="content" class="content" aria-live="polite"></div>
+  <footer>SABERIA EDUCACIONAL <span>Conselho de Classe · V1.0</span></footer>
+ </main>
+</div>
+<dialog id="editor">
+ <form id="editForm">
+  <header class="dialog-head"><div><p id="editorSubtitle" class="muted"></p><h2 id="editTitle"></h2></div><button id="cancelEdit" class="btn secondary" type="button">Fechar</button></header>
+  <div class="dialog-body"><div id="fields"></div><p id="editError" class="error" role="alert" hidden></p></div>
+  <footer class="dialog-foot"><span id="editFeedback" role="status"></span><button id="cancelFooter" class="btn secondary" type="button">Cancelar</button><button id="saveEdit" type="submit" class="btn primary">Salvar configuração</button></footer>
+ </form>
+</dialog>
+<dialog id="historyDialog">
+ <header class="dialog-head"><h2 id="historyTitle">Histórico de revisões</h2><button class="btn secondary" id="closeHistory">Fechar</button></header>
+ <div class="dialog-body" id="historyBody"></div>
+</dialog>
+<script type="module" src="js/app.js?v=1.0"></script>
+</body>
+</html>
