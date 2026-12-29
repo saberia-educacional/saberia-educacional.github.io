@@ -1,19 +1,21 @@
 export const VERSION='1.0';
-export const KINDS=['settings','types','periods','roles','criteria'];
+export const KINDS=['settings','types','periods','roles','criteria','templates'];
 export const CATALOGS=KINDS.slice(1);
-export const TITLES={settings:'Regras gerais',types:'Tipos de conselho',periods:'Períodos avaliativos',roles:'Composição e funções',criteria:'Critérios pedagógicos'};
+export const TITLES={settings:'Regras gerais',types:'Tipos de conselho',periods:'Períodos avaliativos',roles:'Composição e funções',criteria:'Critérios pedagógicos',templates:'Modelos documentais'};
 export const DESCRIPTIONS={
- settings:'Defina os parâmetros institucionais de organização, quórum e votação. Serão utilizados pelas próximas versões.',
+ settings:'Defina os parâmetros institucionais de organização, quórum e votação. Serão congelados na criação de cada conselho.',
  types:'Personalize as modalidades de reunião, sua natureza e a previsão de votação.',
  periods:'Organize as etapas de avaliação. Use o ano 0 para modelos reutilizáveis em qualquer ano letivo.',
- roles:'Defina as funções previstas na composição do conselho. A vinculação de pessoas e as permissões da reunião serão implementadas a partir da V2.',
- criteria:'Defina o que deverá ser observado na avaliação da turma e dos estudantes durante o pré-conselho.'
+ roles:'Defina as funções previstas na composição do conselho. As funções servirão de referência no vínculo de participantes da reunião.',
+ criteria:'Defina o que deverá ser observado na avaliação da turma e dos estudantes durante o pré-conselho.',
+ templates:'Cadastre modelos reutilizáveis de atas, pareceres, relatórios e adendos. Use {{dados_conselho}}, {{instituicao}}, {{titulo}} e {{data}} como campos variáveis.'
 };
 export const OPTIONS={
+ documentType:{ata:'Ata',parecer:'Parecer',relatorio:'Relatório',adendo:'Adendo'},
  nature:{consultivo:'Consultiva',deliberativo:'Deliberativa',misto:'Consultiva e deliberativa'},
  periodType:{bimestre:'Bimestre',trimestre:'Trimestre',semestre:'Semestre',ano:'Ano',ciclo:'Ciclo',personalizado:'Personalizado'},
  segment:{docente:'Docentes',profissional:'Demais profissionais',estudante:'Estudantes',responsavel:'Pais ou responsáveis',outro:'Outros'},
- roleAccess:{coletivo:'Somente etapa coletiva',restrito:'Análise individual (previsto)',conducao:'Condução (previsto)'},
+ roleAccess:{coletivo:'Somente etapa coletiva',restrito:'Análise individual',conducao:'Condução'},
  vote:{nenhum:'Sem voto',todos:'Todos os tipos com votação',final:'Apenas conselho final',nao_final:'Apenas conselhos não finais'},
  target:{turma:'Turma',estudante:'Estudante',ambos:'Turma e estudante'},
  scale:{qualitativa:'Qualitativa (níveis)',numerica:'Escala de 1 a 5',percentual:'Percentual',texto:'Texto livre',binaria:'Sim / Não'},
@@ -28,7 +30,8 @@ export const defaults={
  types:{name:'',description:'',nature:'consultivo',isFinal:false,voting:false,active:true},
  periods:{name:'',description:'',periodType:'personalizado',year:0,order:1,active:true},
  roles:{name:'',description:'',segment:'profissional',min:0,max:0,roleAccess:'coletivo',vote:'nenhum',active:true},
- criteria:{name:'',description:'',target:'ambos',scale:'qualitativa',required:false,active:true}
+ criteria:{name:'',description:'',target:'ambos',scale:'qualitativa',required:false,active:true},
+ templates:{name:'',description:'',documentType:'ata',body:'{{dados_conselho}}',active:true}
 };
 export const defaultFor=k=>structuredClone(defaults[k]);
 const item=(k,name,extra={})=>({...defaultFor(k),name,...extra});
@@ -54,6 +57,11 @@ export const suggestions={
   ['inclusao',item('roles','Equipe de inclusão',{roleAccess:'restrito',description:'Apoiar a acessibilidade e as estratégias inclusivas.'})],
   ['estudante',item('roles','Representante estudantil',{segment:'estudante',description:'Apresentar as considerações coletivas da turma.'})],
   ['familia',item('roles','Representante de responsáveis',{segment:'responsavel',description:'Contribuir com perspectivas e propostas de apoio.'})]
+ ],
+ templates:[
+  ['ata',item('templates','Ata de Conselho',{documentType:'ata',body:'ATA — {{titulo}}\nInstituição: {{instituicao}}\nData: {{data}}\n\n{{dados_conselho}}'})],
+  ['parecer',item('templates','Parecer pedagógico',{documentType:'parecer',body:'PARECER — {{titulo}}\n\n{{dados_conselho}}\n\nFundamentação e revisão da equipe: [completar]'})],
+  ['relatorio',item('templates','Relatório de reunião',{documentType:'relatorio',body:'RELATÓRIO — {{titulo}}\n\n{{dados_conselho}}'})]
  ],
  criteria:[
   ['aprendizagem',item('criteria','Aprendizagem',{description:'Domínio dos conhecimentos e desenvolvimento de competências.'})],
@@ -88,6 +96,7 @@ export function normalize(k,d){
  if(k==='types')return {...base,nature:choice(d.nature,'nature'),isFinal:bool(d.isFinal,'Conselho final'),voting:bool(d.voting,'Votação')};
  if(k==='periods'){const year=integer(d.year,0,2200,'Ano letivo');if(year!==0&&year<1900)fail('Ano letivo: use 0 ou um ano de 1900 a 2200.');return {...base,periodType:choice(d.periodType,'periodType'),year,order:integer(d.order,1,99,'Ordem')};}
  if(k==='roles'){const min=integer(d.min,0,999,'Mínimo'),max=integer(d.max,0,999,'Máximo');if(max&&max<min)fail('O máximo deve ser maior ou igual ao mínimo, ou 0 (sem limite).');return {...base,segment:choice(d.segment,'segment'),min,max,roleAccess:choice(d.roleAccess,'roleAccess'),vote:choice(d.vote,'vote')};}
+ if(k==='templates')return {...base,documentType:choice(d.documentType,'documentType'),body:txt(d.body,20000,'Modelo',true)};
  return {...base,target:choice(d.target,'target'),scale:choice(d.scale,'scale'),required:bool(d.required,'Obrigatoriedade')};
 }
 export function createId(){return 'cc_'+crypto.randomUUID().replaceAll('-','')}
@@ -104,5 +113,5 @@ export function quorumPreview(d,{total=10,teachers=6,others=4}={}){
  const s=normalize('settings',d);
  return s.quorumMode==='nenhum'?[]:s.quorumMode==='total'?[['Membros',total,threshold(total,s.totalRule,s.totalPercent)]]:[['Docentes',teachers,threshold(teachers,s.teacherRule,s.teacherPercent)],['Demais profissionais',others,threshold(others,s.otherRule,s.otherPercent)]];
 }
-export const roleLabel={admin:'Administrador geral',manager:'Administrador institucional',reader:'Consulta institucional'};
+export const roleLabel={admin:'Administrador geral',manager:'Administrador institucional',reader:'Professor / profissional',representative:'Representante vinculado'};
 export const nameKey=s=>s.trim().normalize('NFKC').toLocaleLowerCase('pt-BR');

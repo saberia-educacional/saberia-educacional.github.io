@@ -1,5 +1,6 @@
-// Conselho V1 — bridge restrita à configuração institucional.
-import {KINDS,CATALOGS,validateKind,normalize,readRecord,validId} from './model.js?v=1.0';
+// Conselho V8 — configuração institucional e fluxo de reuniões.
+import {createFlowApi} from "./flow-bridge.js?v=8.0";
+import {KINDS,CATALOGS,validateKind,normalize,readRecord,validId} from './model.js?v=8.0';
 export function createConselho({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
  const {doc,collection,query,where,getDocFromServer,getDocsFromServer,serverTimestamp,runTransaction,onSnapshot,orderBy,limit}=sdk;
  let frame=null,uid=null,stopWatch=null;
@@ -9,13 +10,14 @@ export function createConselho({auth,db,sdk,approvedSession,preferredInstitution
  const revCol=(i,k,id)=>collection(db,'conselho_institutions',i,k,id,'revisions');
  const revision=(i,k,id,v)=>doc(db,'conselho_institutions',i,k,id,'revisions',String(v));
  const isStaff=m=>m?.status==='ativo'&&['professor','profissional'].includes(m.memberRole);
+ const isMember=m=>m?.status==='ativo'&&['professor','profissional','estudante','responsavel'].includes(m.memberRole);
  function close(){if(stopWatch)stopWatch();stopWatch=null;frame=null;uid=null;document.getElementById('conselho-host')?.remove();}
  function open(){
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
   const host=document.createElement('div');host.id='conselho-host';
-  frame=document.createElement('iframe');frame.title='SABERIA Conselho de Classe';frame.src='./conselho/?integrado=1.0';
+  frame=document.createElement('iframe');frame.title='SABERIA Conselho de Classe';frame.src='./conselho/?integrado=8.0';
   host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
@@ -36,11 +38,12 @@ export function createConselho({auth,db,sdk,approvedSession,preferredInstitution
     throw Error('Designação institucional não autorizada.');
    }
    const m=await get(memRef(i,u));
-   if(!isStaff(m)||m.institutionId!==i||m.userId!==u)throw Error('Acesso institucional não autorizado.');
+   if(!isMember(m)||m.institutionId!==i||m.userId!==u)throw Error('Acesso institucional não autorizado.');
    // Leitura autorizada da configuração verifica também instituição aprovada.
    // Não cria índice de Horários nem amplia a leitura de institutions/.
-   await get(ref(i,'settings','general'));
-   return {id:i,name:m.institutionName||'Instituição vinculada',mode:'reader',role,memberRole:m.memberRole};
+   if(isStaff(m))await get(ref(i,'settings','general'));
+   else await list(query(collection(db,'conselho_institutions',i,'meetings'),where('data.memberUids','array-contains',u)));
+   return {id:i,name:m.institutionName||'Instituição vinculada',mode:isStaff(m)?'reader':'representative',role,memberRole:m.memberRole};
   }
   async function choices(){
    const p=await profile(),out=[];
@@ -49,13 +52,14 @@ export function createConselho({auth,db,sdk,approvedSession,preferredInstitution
     for(const {id,raw} of await list(query(collection(db,'institutions'),where('status','==','aprovado'))))if(validId(id))out.push({id,name:raw.name,mode:'admin',role:p.role});
    }else{
     const scope=await get(scopeRef(u));if(scope?.managerUserId===u)await include(scope.institutionId);
-    for(const {raw:m} of await list(query(collection(db,'institution_memberships'),where('userId','==',u),where('status','==','ativo'))))if(isStaff(m)&&m.userId===u)await include(m.institutionId);
+    for(const {raw:m} of await list(query(collection(db,'institution_memberships'),where('userId','==',u),where('status','==','ativo'))))if(isMember(m)&&m.userId===u)await include(m.institutionId);
    }
    const preferred=preferredInstitution();
    return {uid:u,userName:p.name||auth.currentUser.displayName||'Usuário',items:out.sort((a,b)=>Number(b.id===preferred)-Number(a.id===preferred)||a.name.localeCompare(b.name,'pt-BR'))};
   }
   async function load(i){
    const c=await context(i);
+   if(c.mode==='representative')return {context:c,records:{settings:[],types:[],periods:[],roles:[],criteria:[],templates:[]}};
    const [general,...catalogs]=await Promise.all([get(ref(i,'settings','general')),...CATALOGS.map(k=>list(col(i,k)))]);
    const records={settings:general?[readRecord('settings','general',general,i)]:[]};
    CATALOGS.forEach((k,j)=>records[k]=catalogs[j].map(({id,raw})=>readRecord(k,id,raw,i)));
@@ -64,7 +68,7 @@ export function createConselho({auth,db,sdk,approvedSession,preferredInstitution
   async function save(i,k,id,expectedVersion,input){
    assert();validateKind(k,id);
    if(!Number.isInteger(expectedVersion)||expectedVersion<0||expectedVersion>=999999999)throw Error('Versão inválida.');
-   const c=await context(i);if(c.mode==='reader')throw Error('Somente gestores autorizados podem configurar.');
+   const c=await context(i);if(!['admin','manager'].includes(c.mode))throw Error('Somente gestores autorizados podem configurar.');
    const data=normalize(k,input),r=ref(i,k,id);
    const version=expectedVersion+1;
    await runTransaction(db,async tx=>{
@@ -79,7 +83,7 @@ export function createConselho({auth,db,sdk,approvedSession,preferredInstitution
    assert();return {id,version};
   }
   async function history(i,k,id){
-   validateKind(k,id);const c=await context(i);if(c.mode==='reader')throw Error('Histórico restrito à gestão.');
+   validateKind(k,id);const c=await context(i);if(!['admin','manager'].includes(c.mode))throw Error('Histórico restrito à gestão.');
    const rows=await list(query(revCol(i,k,id),orderBy('version','desc'),limit(50)));
    return rows.map(({id:rev,raw})=>{if(String(raw.version)!==rev)throw Error('Revisão incompatível.');return readRecord(k,id,raw,i)});
   }
@@ -97,16 +101,17 @@ export function createConselho({auth,db,sdk,approvedSession,preferredInstitution
     if(closed)unsub();else stops.push(unsub);
    };
    add(userRef(u),p=>p?.status==='aprovado'&&p.role===c.role);
-   if(c.mode==='reader'){
-    add(memRef(c.id,u),m=>isStaff(m)&&m.userId===u&&m.institutionId===c.id&&m.memberRole===c.memberRole);
-    add(ref(c.id,'settings','general'),()=>true);
+   if(['reader','representative'].includes(c.mode)){
+    add(memRef(c.id,u),m=>isMember(m)&&m.userId===u&&m.institutionId===c.id&&m.memberRole===c.memberRole);
+    if(c.mode==='reader')add(ref(c.id,'settings','general'),()=>true);
    }else{
     add(instRef(c.id),i=>i?.status==='aprovado'&&(c.mode!=='manager'||i.managerUserId===u));
     if(c.mode==='manager')add(scopeRef(u),s=>s?.institutionId===c.id&&s.managerUserId===u);
    }
    return stop;
   }
-  return Object.freeze({choices,load,save,history,watch,back:()=>{assert();close();back();},logout:async()=>{assert();close();await logout();}});
+  const flow=createFlowApi({auth,db,sdk,u,assert,get,list,context,loadConfig:load});
+  return Object.freeze({choices,load,save,history,watch,flow,back:()=>{assert();close();back();},logout:async()=>{assert();close();await logout();}});
  }
  return Object.freeze({open,close,connect});
 }

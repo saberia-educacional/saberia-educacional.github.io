@@ -3,7 +3,7 @@
 <head>
  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
  <title>SABERIA | Conselho de Classe</title>
- <link rel="stylesheet" href="css/style.css?v=1.0">
+ <link rel="stylesheet" href="css/style.css?v=8.0">
 </head>
 <body>
 <section id="gate" class="gate">
@@ -17,15 +17,24 @@
   <div class="side-institution"><small>Instituição selecionada</small><strong id="sideInstitution"></strong></div>
   <nav aria-label="Navegação do Conselho de Classe">
    <button class="nav active" data-view="dashboard"><span aria-hidden="true">▦</span> Painel geral</button>
-   <small class="nav-heading">CONFIGURAÇÃO INSTITUCIONAL</small>
+   <button class="nav" data-view="meetings"><span aria-hidden="true">▤</span> Conselhos de Classe</button>
+   <button class="nav" data-view="pre"><span aria-hidden="true">▧</span> Pré-conselho</button>
+   <button class="nav" data-view="diagnostic"><span aria-hidden="true">▥</span> Diagnóstico pedagógico</button>
+   <button class="nav" data-view="room"><span aria-hidden="true">◉</span> Sala do Conselho</button>
+   <button class="nav" data-view="documents"><span aria-hidden="true">▤</span> Atas e documentos</button>
+   <button class="nav" data-view="post"><span aria-hidden="true">✓</span> Pós-conselho</button>
+   <button class="nav" data-view="reports"><span aria-hidden="true">▥</span> Relatórios e indicadores</button>
+   <button class="nav" data-view="ai"><span aria-hidden="true">✧</span> Assistente pedagógico</button>
+   <small id="configNavHeading" class="nav-heading">CONFIGURAÇÃO INSTITUCIONAL</small>
    <button class="nav" data-view="settings"><span aria-hidden="true">⚙</span> Regras gerais</button>
    <button class="nav" data-view="types"><span aria-hidden="true">▤</span> Tipos de conselho</button>
    <button class="nav" data-view="periods"><span aria-hidden="true">◷</span> Períodos avaliativos</button>
    <button class="nav" data-view="roles"><span aria-hidden="true">♧</span> Composição e funções</button>
    <button class="nav" data-view="criteria"><span aria-hidden="true">✓</span> Critérios pedagógicos</button>
+   <button class="nav" data-view="templates"><span aria-hidden="true">▤</span> Modelos documentais</button>
   </nav>
   <button class="nav back" id="back">← Voltar ao Saberia</button>
-  <small class="sidebar-footer">CONSELHO DE CLASSE · V1.0</small>
+  <small class="sidebar-footer">CONSELHO DE CLASSE · V8.0</small>
  </aside>
  <main class="main">
   <header class="topbar">
@@ -35,7 +44,7 @@
   </header>
   <div id="notice" role="status" hidden></div>
   <div id="content" class="content" aria-live="polite"></div>
-  <footer>SABERIA EDUCACIONAL <span>Conselho de Classe · V1.0</span></footer>
+  <footer>SABERIA EDUCACIONAL <span>Conselho de Classe · V8.0</span></footer>
  </main>
 </div>
 <dialog id="editor">
@@ -49,6 +58,17 @@
  <header class="dialog-head"><h2 id="historyTitle">Histórico de revisões</h2><button class="btn secondary" id="closeHistory">Fechar</button></header>
  <div class="dialog-body" id="historyBody"></div>
 </dialog>
-<script type="module" src="js/app.js?v=1.0"></script>
+<dialog id="flowDialog">
+ <form id="flowForm">
+ <header class="dialog-head"><h2 id="flowTitle">Registro</h2><button type="button" id="flowClose" class="btn secondary">Fechar</button></header>
+ <div class="dialog-body"><div id="flowFields"></div><pre class="error flow-pre" id="flowError" role="alert" hidden></pre></div>
+ <footer class="dialog-foot"><button type="button" id="flowCancel" class="btn secondary">Cancelar</button><button type="submit" id="flowSave" class="btn primary">Salvar</button></footer>
+ </form>
+</dialog>
+<dialog id="collectiveDialog">
+ <header class="dialog-head"><h2>Apresentação coletiva</h2><button type="button" id="closeCollective" class="btn secondary">Fechar</button></header>
+ <div id="collectiveBody" class="dialog-body"></div>
+</dialog>
+<script type="module" src="js/app.js?v=8.0"></script>
 </body>
 </html>

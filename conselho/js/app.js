@@ -1,11 +1,12 @@
-import {KINDS,CATALOGS,TITLES,DESCRIPTIONS,OPTIONS,defaultFor,suggestions,normalize,createId,quorumPreview,roleLabel,nameKey} from './model.js?v=1.0';
+import {KINDS,CATALOGS,TITLES,DESCRIPTIONS,OPTIONS,defaultFor,suggestions,normalize,createId,quorumPreview,roleLabel,nameKey} from './model.js?v=8.0';
+import {createFlowUI,FLOW_VIEWS} from './flow-ui.js?v=8.0';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const yes=v=>v?'Sim':'Não';
 const opt=(k,v)=>OPTIONS[k]?.[v]||v;
 const labelKind=k=>TITLES[k]||k;
 let api=null,session=null,selected='',ctx=null,records=null,view='dashboard',busy=false,stopWatch=null,seq=0,editing=null,search='',filter='all';
-const manager=()=>ctx&&ctx.mode!=='reader';
+const manager=()=>ctx&&['admin','manager'].includes(ctx.mode);
 const activeCount=k=>records?.[k]?.filter(r=>r.data.active).length||0;
 const getRecord=(k,id)=>records?.[k]?.find(r=>r.id===id);
 const message=e=>e?.code==='permission-denied'?'O servidor recusou o acesso. Confira as regras do Firebase, a aprovação da conta e o vínculo institucional.':e?.message||'Não foi possível concluir a operação.';
@@ -18,7 +19,7 @@ function setBusy(value){
  if($('editor').open){for(const n of $('editForm').querySelectorAll('button,input,select,textarea'))n.disabled=value;}
 }
 function clearScope(){
- seq++;if(stopWatch)stopWatch();stopWatch=null;ctx=null;records=null;editing=null;
+ flowUI.reset();seq++;if(stopWatch)stopWatch();stopWatch=null;ctx=null;records=null;editing=null;
  if($('editor').open)$('editor').close();if($('historyDialog').open)$('historyDialog').close();
  $('content').replaceChildren();$('institutionName').textContent='';$('sideInstitution').textContent='';$('accessRole').textContent='';flash();
 }
@@ -33,7 +34,7 @@ async function init(){
  gate('Consultando suas instituições…',false);
  try{
   session=await api.choices();
-  if(!session.items.length){gate('Nenhuma instituição aprovada disponível. O acesso inicial é destinado à gestão institucional e aos professores ou profissionais com vínculo ativo. Solicite acesso ao gestor.');return;}
+  if(!session.items.length){gate('Nenhuma instituição aprovada disponível. Solicite vínculo institucional ativo ao gestor.');return;}
   $('institutionPicker').replaceChildren(...session.items.map(i=>new Option(i.name,i.id)));
   $('userName').textContent=session.userName;
   $('gate').hidden=true;$('shell').hidden=false;
@@ -61,22 +62,17 @@ async function load(i,{keepNotice=false}={}){
 }
 function show(k){
  if(busy||!records)return;
+ if(ctx.mode==='representative'&&!FLOW_VIEWS[k])return;
  view=k;search='';filter='all';menu(false);render();
  window.scrollTo({top:0,behavior:'instant'});
 }
 function render(){
  if(!records)return;
- $('pageTitle').textContent=view==='dashboard'?'Painel geral':TITLES[view];
- for(const n of document.querySelectorAll('[data-view]')){const active=n.dataset.view===view;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');}
- if(view==='dashboard')renderDashboard();
- else if(view==='settings')renderSettings();
- else renderCatalog();
-}
-function renderDashboard(){
- const completed=Number(records.settings.length>0)+CATALOGS.filter(k=>activeCount(k)>0).length;
- const tiles=CATALOGS.map(k=>'<button class="stat" data-action="view" data-kind="'+k+'"><span>'+esc(TITLES[k])+'</span><strong>'+activeCount(k)+'</strong><small>Ativos · '+records[k].length+' cadastrados</small></button>').join('');
- const setups=KINDS.map(k=>{const done=k==='settings'?records.settings.length>0:activeCount(k)>0;return '<div class="setup-row"><span class="badge '+(done?'active':'warn')+'">'+(done?'Configurado':'Pendente')+'</span><strong>'+esc(TITLES[k])+'</strong>'+button('Abrir','view','data-kind="'+k+'"','small outline')+'</div>'}).join('');
- $('content').innerHTML='<section class="hero"><div><h2>Gestão do Conselho de Classe</h2><p>Organize a configuração pedagógica da sua instituição para o pré-conselho, a reunião e o acompanhamento dos encaminhamentos.</p></div>'+button('Configurar regras','view','data-kind="settings"','secondary')+'</section>'+(!manager()?'<div class="info">Você possui acesso de consulta. A gestão institucional é responsável por configurar os parâmetros.</div>':'')+'<section class="stats" aria-label="Cadastros institucionais">'+tiles+'</section><div class="dash-grid"><section class="panel"><h3>Preparação institucional</h3><p>'+completed+' de 5 áreas possuem regras salvas ou pelo menos um cadastro ativo. Confira se estão de acordo com seu regulamento.</p><div class="progress" aria-label="Progresso da configuração"><div style="width:'+completed/5*100+'%"></div></div>'+setups+'</section><section class="panel"><h3>Etapas do módulo</h3><div class="phase"><span>✓</span><div><strong>Configuração institucional · V1</strong><small class="muted">Disponível nesta versão</small></div></div>'+[['1','Pré-conselho','Agendamento, instrumentos de avaliação e diagnóstico'],['2','Sala do Conselho','Presença, análise, votação e deliberações'],['3','Pós-conselho','Atas, intervenções e acompanhamento']].map(x=>'<div class="phase"><span>'+x[0]+'</span><div><strong>'+x[1]+'</strong><small class="muted">'+x[2]+' · etapa futura</small></div></div>').join('')+'<div class="info" style="margin:12px 0 0">Na V1, não são coletados dados individuais de estudantes. O módulo não depende do Horários nem do Avalia+.</div></section></div>';
+ $('pageTitle').textContent=FLOW_VIEWS[view]||TITLES[view];
+ $('configNavHeading').hidden=ctx.mode==='representative';
+ for(const n of document.querySelectorAll('[data-view]')){n.hidden=ctx.mode==='representative'&&(!FLOW_VIEWS[n.dataset.view]||['diagnostic','documents','post','reports','ai'].includes(n.dataset.view));const active=n.dataset.view===view;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');}
+ if(FLOW_VIEWS[view]){flowUI.show(view);return;}
+ flowUI.clean();if(view==='settings')renderSettings();else renderCatalog();
 }
 const kv=(k,v)=>'<div class="kv"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>';
 function qLabel(rule,pct){return rule==='absoluta'?'Maioria absoluta':pct+'%'}
@@ -86,11 +82,12 @@ function settingsBlocks(d){
 }
 function renderSettings(){
  const r=records.settings[0],d=r?.data;
- $('content').innerHTML='<div class="intro"><div><h2>'+TITLES.settings+'</h2><p>'+DESCRIPTIONS.settings+'</p></div><div class="actions">'+(manager()?button(d?'Editar regras':'Configurar regras','edit','data-kind="settings" data-id="general"','primary')+(d?button('Histórico','history','data-kind="settings" data-id="general"'):''):'')+'</div></div>'+(d?'<div class="info">Parâmetros salvos · versão '+r.version+'. As regras orientam a configuração futura do conselho; não há execução de reuniões ou votação na V1.</div>'+settingsBlocks(d):'<section class="empty"><h3>Regras ainda não configuradas</h3><p>'+(manager()?'Defina e salve os parâmetros de acordo com a normativa da sua instituição. Nenhuma regra padrão será adotada automaticamente.':'Aguarde a configuração pelo administrador institucional.')+'</p>'+(manager()?button('Começar configuração','edit','data-kind="settings" data-id="general"','primary'):'')+'</section>');
+ $('content').innerHTML='<div class="intro"><div><h2>'+TITLES.settings+'</h2><p>'+DESCRIPTIONS.settings+'</p></div><div class="actions">'+(manager()?button(d?'Editar regras':'Configurar regras','edit','data-kind="settings" data-id="general"','primary')+(d?button('Histórico','history','data-kind="settings" data-id="general"'):''):'')+'</div></div>'+(d?'<div class="info">Parâmetros salvos · versão '+r.version+'. As novas reuniões usam uma cópia destes parâmetros, sem modificar conselhos já criados.</div>'+settingsBlocks(d):'<section class="empty"><h3>Regras ainda não configuradas</h3><p>'+(manager()?'Defina e salve os parâmetros de acordo com a normativa da sua instituição. Nenhuma regra padrão será adotada automaticamente.':'Aguarde a configuração pelo administrador institucional.')+'</p>'+(manager()?button('Começar configuração','edit','data-kind="settings" data-id="general"','primary'):'')+'</section>');
 }
 function properties(k,d){
  if(k==='types')return [['Natureza',opt('nature',d.nature)],['Final',yes(d.isFinal)],['Votação',yes(d.voting)]];
  if(k==='periods')return [['Tipo',opt('periodType',d.periodType)],['Ano',d.year||'Reutilizável'],['Ordem',d.order]];
+ if(k==='templates')return [['Documento',opt('documentType',d.documentType)],['Tamanho',d.body.length+' caracteres']];
  if(k==='roles')return [['Segmento',opt('segment',d.segment)],['Composição',d.min+' mín. / '+(d.max||'sem limite')+' máx.'],['Acesso previsto',opt('roleAccess',d.roleAccess)],['Voto previsto',opt('vote',d.vote)]];
  return [['Abrangência',opt('target',d.target)],['Instrumento',opt('scale',d.scale)],['Obrigatório',yes(d.required)]];
 }
@@ -98,7 +95,7 @@ function detailHTML(k,d){return properties(k,d).map(([a,b])=>'<span><b>'+esc(a)+
 function renderCatalog(){
  const k=view;
  const admin=manager();
- $('content').innerHTML='<div class="intro"><div><h2>'+esc(TITLES[k])+'</h2><p>'+esc(DESCRIPTIONS[k])+'</p></div><div class="actions">'+(admin?button('Inserir sugestões','suggest','data-kind="'+k+'"','outline')+button('+ Novo cadastro','new','data-kind="'+k+'"','primary'):'')+'</div></div>'+(k==='roles'?'<div class="info">As funções são parâmetros pedagógicos, não atribuições de acesso ao Firebase. Nesta versão, gestores editam configurações e profissionais vinculados consultam-nas.</div>':'')+'<div class="toolbar"><div class="filters"><input id="searchBox" type="search" placeholder="Buscar por nome ou descrição" aria-label="Buscar cadastro" value="'+esc(search)+'"><select id="statusFilter" aria-label="Filtrar situação"><option value="all">Todos</option><option value="active">Ativos</option><option value="inactive">Inativos</option></select></div><span id="listCount" class="muted"></span></div><section id="catalogList" class="list"></section>';
+ $('content').innerHTML='<div class="intro"><div><h2>'+esc(TITLES[k])+'</h2><p>'+esc(DESCRIPTIONS[k])+'</p></div><div class="actions">'+(admin?button('Inserir sugestões','suggest','data-kind="'+k+'"','outline')+button('+ Novo cadastro','new','data-kind="'+k+'"','primary'):'')+'</div></div>'+(k==='roles'?'<div class="info">As funções são parâmetros pedagógicos, não atribuições de acesso ao Firebase. A função só se converte em acesso de reunião quando a gestão designa uma conta institucional ativa.</div>':'')+'<div class="toolbar"><div class="filters"><input id="searchBox" type="search" placeholder="Buscar por nome ou descrição" aria-label="Buscar cadastro" value="'+esc(search)+'"><select id="statusFilter" aria-label="Filtrar situação"><option value="all">Todos</option><option value="active">Ativos</option><option value="inactive">Inativos</option></select></div><span id="listCount" class="muted"></span></div><section id="catalogList" class="list"></section>';
  $('statusFilter').value=filter;
  $('searchBox').addEventListener('input',e=>{search=e.target.value;renderList()});
  $('statusFilter').addEventListener('change',e=>{filter=e.target.value;renderList()});
@@ -126,13 +123,14 @@ function settingsFields(d){
  '<div id="totalFields" class="wide form-grid">'+select('totalRule','Regra para total de membros',d.totalRule,'quorumRule')+num('totalPercent','Percentual mínimo (%)',d.totalPercent,1,100)+'</div>'+
  '<div id="groupFields" class="wide form-grid">'+select('teacherRule','Regra para docentes',d.teacherRule,'quorumRule')+num('teacherPercent','Percentual de docentes (%)',d.teacherPercent,1,100)+select('otherRule','Regra para demais profissionais',d.otherRule,'quorumRule')+num('otherPercent','Percentual de demais profissionais (%)',d.otherPercent,1,100)+'</div><div id="quorumPreview" class="wide preview"></div>')+
  fieldset('Segunda chamada',select('secondCall','Procedimento',d.secondCall)+num('secondMinutes','Intervalo após primeira chamada (minutos)',d.secondMinutes,0,1440))+
- fieldset('Votação',select('voteMethod','Critério de aprovação',d.voteMethod)+num('votePercent','Percentual dos aptos (%)',d.votePercent,1,100)+select('tie','Procedimento em caso de empate',d.tie)+'<div class="wide muted">O sistema ainda não realiza votações. Consenso é tratado como unanimidade dos aptos nesta configuração.</div>');
+ fieldset('Votação',select('voteMethod','Critério de aprovação',d.voteMethod)+num('votePercent','Percentual dos aptos (%)',d.votePercent,1,100)+select('tie','Procedimento em caso de empate',d.tie)+'<div class="wide muted">A apuração é consultiva: a decisão final será registrada pelo conselho. Consenso é tratado como unanimidade dos aptos.</div>');
 }
 function catalogFields(k,d){
  let more='';
  if(k==='types')more=select('nature','Natureza',d.nature)+check('isFinal','Identifica conselho final',d.isFinal)+check('voting','Prevê votação',d.voting);
  if(k==='periods')more=select('periodType','Tipo do período',d.periodType)+num('year','Ano letivo',d.year,0,2200,'0 = modelo reutilizável; caso contrário, de 1900 a 2200.')+num('order','Ordem de apresentação',d.order,1,99);
  if(k==='roles')more=select('segment','Segmento de representação',d.segment)+select('roleAccess','Acesso previsto na reunião',d.roleAccess,'roleAccess','Não altera o acesso à plataforma.')+num('min','Quantidade mínima (0 = opcional)',d.min,0,999)+num('max','Quantidade máxima (0 = sem limite)',d.max,0,999)+select('vote','Direito a voto previsto',d.vote);
+ if(k==='templates')more=select('documentType','Documento',d.documentType)+area('body','Conteúdo reutilizável',d.body,20000,'Campos: {{dados_conselho}}, {{instituicao}}, {{titulo}}, {{data}}. Não registre identificadores pessoais no modelo.');
  if(k==='criteria')more=select('target','Abrangência',d.target)+select('scale','Instrumento de registro',d.scale)+check('required','Preenchimento obrigatório',d.required);
  return '<div class="form-grid">'+input('name','Nome',d.name,{maxlength:100,required:true,wide:true})+area('description','Descrição / orientações',d.description)+more+check('active','Cadastro ativo',d.active)+'</div>';
 }
@@ -202,7 +200,7 @@ async function suggest(k){
  }catch(e){if(token!==seq)return;flash(saved+' de '+missing.length+' sugestões confirmadas. '+message(e)+' A lista será atualizada; confira os registros antes de tentar novamente.','error');}
  await load(i,{keepNotice:true});
 }
-const labels={name:'Nome',description:'Descrição',active:'Ativo',nature:'Natureza',isFinal:'Conselho final',voting:'Prevê votação',periodType:'Tipo de período',year:'Ano',order:'Ordem',segment:'Segmento',min:'Mínimo',max:'Máximo',roleAccess:'Acesso previsto',vote:'Direito a voto',target:'Abrangência',scale:'Instrumento',required:'Obrigatoriedade',regulationTitle:'Regulamento',regulationNotes:'Orientações',meetingLimit:'Limite de reuniões',noticeDays:'Antecedência (dias)',quorumMode:'Composição do quórum',totalRule:'Regra total',totalPercent:'Percentual total',teacherRule:'Regra docente',teacherPercent:'Percentual docente',otherRule:'Regra demais profissionais',otherPercent:'Percentual demais profissionais',secondCall:'Segunda chamada',secondMinutes:'Intervalo (min)',voteMethod:'Método de votação',votePercent:'Percentual de votos',tie:'Empate'};
+const labels={documentType:'Tipo de documento',body:'Modelo',name:'Nome',description:'Descrição',active:'Ativo',nature:'Natureza',isFinal:'Conselho final',voting:'Prevê votação',periodType:'Tipo de período',year:'Ano',order:'Ordem',segment:'Segmento',min:'Mínimo',max:'Máximo',roleAccess:'Acesso previsto',vote:'Direito a voto',target:'Abrangência',scale:'Instrumento',required:'Obrigatoriedade',regulationTitle:'Regulamento',regulationNotes:'Orientações',meetingLimit:'Limite de reuniões',noticeDays:'Antecedência (dias)',quorumMode:'Composição do quórum',totalRule:'Regra total',totalPercent:'Percentual total',teacherRule:'Regra docente',teacherPercent:'Percentual docente',otherRule:'Regra demais profissionais',otherPercent:'Percentual demais profissionais',secondCall:'Segunda chamada',secondMinutes:'Intervalo (min)',voteMethod:'Método de votação',votePercent:'Percentual de votos',tie:'Empate'};
 function displayValue(key,v){if(typeof v==='boolean')return yes(v);if(['totalRule','teacherRule','otherRule'].includes(key))return opt('quorumRule',v);if(key==='year'&&v===0)return 'Reutilizável';return opt(key,v);}
 function dateLabel(value){try{const date=value?.toDate?.()||new Date(value);return Number.isFinite(date.getTime())?date.toLocaleString('pt-BR'):'Data não disponível';}catch{return 'Data não disponível';}}
 async function openHistory(k,id){
@@ -232,4 +230,5 @@ $('openMenu').addEventListener('click',()=>menu(true));$('closeMenu').addEventLi
 $('back').addEventListener('click',()=>api?.back());
 $('logout').addEventListener('click',()=>{if(!busy)api?.logout()});
 $('gateBack').addEventListener('click',e=>{if(api){e.preventDefault();try{api.back()}catch{window.top.location.href='../';}}});
+const flowUI=createFlowUI({root:$('content'),getApi:()=>api,getContext:()=>ctx,getConfig:()=>records,getSession:()=>session,flash,onView:show,active:()=>!!ctx&&!!FLOW_VIEWS[view],lockFlow:setBusy});
 init();
