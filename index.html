@@ -321,10 +321,11 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
-import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction, orderBy, limit } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction, orderBy, limit, deleteField } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 import {createConselho} from "./conselho/js/bridge.js?v=8.4";
 import {createProfessor} from "./professor/js/bridge.js?v=1.0";
+import {mountInstitutionReset} from "./institucional/js/reset-ui.js?v=1.0";
 import {createAvalia} from "./avalia/js/bridge.js?v=5.4";
 import {mountAcademicStudents} from "./institucional/js/students-ui.js?v=5.3.2";
 import {createAcademicStudentsStore} from "./institucional/js/students-store.js?v=5.3.2";
@@ -1542,8 +1543,15 @@ function showAppSection(section){
 function showAdminPanel(){
  if(!adminSession()){toast('Acesso restrito ao administrador geral.');return;}
  document.getElementById('app-page-title').textContent='Administração geral';
- document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><div class="kicker">Gestão da plataforma</div><h2>Painel administrativo</h2><p>Gerencie os cadastros e solicitações de acesso à plataforma.</p><div class="admin-grid"><div class="admin-tile"><strong>Usuários e aprovações</strong><span>Consultar, aprovar ou bloquear contas.</span><button class="app-action" style="margin-top:12px" onclick="loadAdminUsers()">Gerenciar usuários →</button></div><div class="admin-tile"><strong>Instituições</strong><span>Cadastre, aprove e organize instituições e seus vínculos.</span><button class="app-action" style="margin-top:12px" onclick="loadAdminInstitutions()">Gerenciar instituições →</button></div><div class="admin-tile"><strong>Módulos e serviços</strong><span>Configuração dos ambientes — próxima etapa.</span></div><div class="admin-tile"><strong>Perfis e permissões</strong><span>Classifique usuários aprovados e controle seus níveis de acesso.</span></div></div><div id="admin-users-area"></div><div class="app-notice"><strong>Segurança:</strong> somente um administrador geral aprovado pode consultar os cadastros e alterar a situação de outras contas. A função admin_geral não pode ser concedida por esta tela. O perfil declarado no cadastro é separado do nível de acesso atribuído pelo administrador.</div><button class="app-action" onclick="showAppHome()">← Voltar à visão geral</button></div>`;setActiveNav(3);
+ document.getElementById('app-view').innerHTML=`<div class="app-content-panel"><div class="kicker">Gestão da plataforma</div><h2>Painel administrativo</h2><p>Gerencie os cadastros e solicitações de acesso à plataforma.</p><div class="admin-grid"><div class="admin-tile"><strong>Usuários e aprovações</strong><span>Consultar, aprovar ou bloquear contas.</span><button class="app-action" style="margin-top:12px" onclick="loadAdminUsers()">Gerenciar usuários →</button></div><div class="admin-tile"><strong>Instituições</strong><span>Cadastre, aprove e organize instituições e seus vínculos.</span><button class="app-action" style="margin-top:12px" onclick="loadAdminInstitutions()">Gerenciar instituições →</button></div><div class="admin-tile"><strong>Reinicialização institucional</strong><span>Prévia, backup e limpeza segura de uma instituição de testes.</span><button class="app-action" style="margin-top:12px;background:#795626" onclick="showInstitutionReset()">Reinicializar instituição →</button></div><div class="admin-tile"><strong>Módulos e serviços</strong><span>Configuração dos ambientes — próxima etapa.</span></div><div class="admin-tile"><strong>Perfis e permissões</strong><span>Classifique usuários aprovados e controle seus níveis de acesso.</span></div></div><div id="admin-users-area"></div><div class="app-notice"><strong>Segurança:</strong> somente um administrador geral aprovado pode consultar os cadastros e alterar a situação de outras contas. A função admin_geral não pode ser concedida por esta tela. O perfil declarado no cadastro é separado do nível de acesso atribuído pelo administrador.</div><button class="app-action" onclick="showAppHome()">← Voltar à visão geral</button></div>`;setActiveNav(3);
 }
+window.showInstitutionReset=function(){
+ if(!adminSession()){toast('Acesso restrito ao Administrador Geral.');return;}
+ document.getElementById('app-page-title').textContent='Reinicialização institucional';
+ document.getElementById('app-view').innerHTML='<div class="app-content-panel" id="institution-reset-area"></div>';
+ setActiveNav(3);
+ mountInstitutionReset(document.getElementById('institution-reset-area'),{auth,db,adminSession,projectId:firebaseConfig.projectId,sdk:{doc,collection,query,where,orderBy,limit,getDocFromServer,getDocsFromServer,runTransaction,serverTimestamp,deleteField,updateDoc},back:showAdminPanel});
+};
 async function loadAdminUsers(){
  const area=document.getElementById('admin-users-area');
  if(!area)return;
@@ -1693,6 +1701,7 @@ async function loadAdminInstitutions(){
 function institutionCards(institutions,memberships,users){
  if(!institutions.length)return '<div class="admin-tile">Nenhuma instituição cadastrada até o momento.</div>';
  return institutions.map(inst=>{
+  if(inst.resetLock)return `<article class="inst-card"><strong style="color:#173d69">${escapeHtml(inst.name||'Instituição')}</strong><div class="inst-meta">Instituição em manutenção · ${escapeHtml(inst.id)}</div><p style="color:#9a6700;font-size:13px">Gravações temporariamente bloqueadas. Retome ou cancele a prévia pelo painel de reinicialização.</p><button class="app-action" onclick="showInstitutionReset()">Abrir reinicialização</button></article>`;
   const status=inst.status||'pendente';const label=status==='aprovado'?'Aprovada':status==='bloqueado'?'Bloqueada':'Pendente';
   const color=status==='aprovado'?'#13795b':status==='bloqueado'?'#b42318':'#9a6700';
   const applicant=(window.saberiaAllUsers||[]).find(u=>u.uid===inst.createdBy);
