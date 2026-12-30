@@ -1,5 +1,4 @@
-import {roots,flatPartial,flatFull,MAX_DOCUMENTS,MAX_BACKUP_BYTES,segments,actual,allowedDocument,field,baseName,backup,count,validateBackup,remaining,deletionBatches,safeId,safeOperation,encodeBackup,sha256} from './reset-model.js?v=1.0';
-const normalizeError=e=>e?.message||'Falha desconhecida.';
+import {roots,flatPartial,flatFull,MAX_DOCUMENTS,MAX_BACKUP_BYTES,segments,actual,allowedDocument,field,baseName,backup,count,validateBackup,remaining,deletionBatches,safeId,safeOperation,encodeBackup,sha256,pathAllowed} from './reset-model.js?v=1.0.3';
 export function createResetStore({auth,db,sdk,adminSession,projectId,fetcher=globalThis.fetch,active=()=>true}){
  const {doc,collection,query,where,orderBy,limit,getDocFromServer,getDocsFromServer,runTransaction,serverTimestamp,deleteField,updateDoc}=sdk;
  const uid=auth.currentUser?.uid;
@@ -21,39 +20,65 @@ export function createResetStore({auth,db,sdk,adminSession,projectId,fetcher=glo
  async function ensure(scope,phase=scope.phase){const a=await status(scope.institutionId);if(!sameScope(a.scope,scope)||a.scope.phase!==phase)throw Error('A operação ou a instituição foi alterada.');return a;}
  const urlRoot='https://firestore.googleapis.com/v1/'+baseName(projectId).slice(0,-1);
  const pathUrl=parts=>urlRoot+(parts.length?'/'+parts.map(encodeURIComponent).join('/'):'');
- async function request(url,{method='GET',body,missing=false}={}){
+ async function request(url,{method='GET',body,missing=false,label='consulta'}={}){
   check();if(url!==urlRoot&&!url.startsWith(urlRoot+'/')&&!url.startsWith(urlRoot+':'))throw Error('Endpoint inválido.');
   const token=await auth.currentUser.getIdToken();check();
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),45000);
   try{const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:ctrl.signal,cache:'no-store',credentials:'omit',redirect:'error'});check();
-   if(r.status===404&&missing)return null;if(!r.ok){const err=await r.json().catch(()=>null);throw Error('Firestore '+r.status+': '+(err?.error?.message||r.statusText||'falha na consulta')+(r.status===403?' — confirme as regras de reinicialização.':''));}
+   if(r.status===404&&missing)return null;if(!r.ok){const err=await r.json().catch(()=>null);throw Error('Firestore '+r.status+' ['+label+']: '+(err?.error?.message||r.statusText||'falha na consulta')+(r.status===403?' — consulta recusada; não prossiga até revisar as permissões.':''));}
    return await r.json();
   }finally{clearTimeout(timer);}
  }
- async function listPath(parts){
-  const result=[];let pageToken='',pages=0;const seen=new Set();
-  do{if(++pages>1000)throw Error('Inventário muito extenso.');const q=new URLSearchParams({pageSize:'200',showMissing:'true'});if(pageToken)q.set('pageToken',pageToken);
-   const data=await request(pathUrl(parts)+'?'+q);
-   if(!data||typeof data!=='object'||Array.isArray(data)||data.error||data.nextPageToken!==undefined&&typeof data.nextPageToken!=='string'||data.documents!==undefined&&!Array.isArray(data.documents))throw Error('Resposta de listagem inválida.');
-   for(const d of data.documents||[]){const p=segments(d,projectId);if(p.length!==parts.length+1||parts.some((v,k)=>p[k]!==v)||seen.has(d.name))throw Error('Resposta fora da coleção solicitada.');seen.add(d.name);result.push(d);if(result.length>MAX_DOCUMENTS)throw Error('Limite de segurança de documentos excedido.');}
-   const next=data.nextPageToken||'';if(next&&next===pageToken)throw Error('Paginação inválida.');pageToken=next;
-  }while(pageToken);return result;
+ // Standard scoped RunQuery, rather than ListDocuments(showMissing), which
+ // was refused for the authenticated browser in production. Query nested
+ // collection IDs at the institution root, not just existing parent docs;
+ // this retains orphan descendants even when intermediate docs are absent.
+ function collectionPlan(node,depth=0,plan=new Map()){
+  for(const [id,child] of Object.entries(node)){
+   plan.set(id,Boolean(plan.get(id))||depth>0);
+   collectionPlan(child,depth+1,plan);
+  }
+  return plan;
  }
- async function exact(parts){const d=await request(pathUrl(parts),{missing:true});if(!d)return null;const p=segments(d,projectId);if(p.join('/')!==parts.join('/')||!actual(d))throw Error('Resposta de documento inválida.');return d;}
- async function flat(c,f,value){const rows=await request(urlRoot+':runQuery',{method:'POST',body:{structuredQuery:{from:[{collectionId:c}],where:{fieldFilter:{field:{fieldPath:f},op:'EQUAL',value:{stringValue:value}}},limit:MAX_DOCUMENTS+1}}});if(!Array.isArray(rows)||rows.some(r=>r?.error))throw Error('Consulta do Firestore inválida.');const docs=rows.filter(r=>r.document).map(r=>r.document);if(docs.length>MAX_DOCUMENTS)throw Error('Limite de segurança de documentos excedido.');for(const d of docs){const p=segments(d,projectId);if(p.length!==2||p[0]!==c||field(d,f)!==value||!actual(d))throw Error('Consulta retornou documento fora do filtro.');}return docs;}
+ async function queryDocuments(parent,c,{recursive=false,filter=null}={}){
+  const label=(parent.length?parent[0]+' / ':'')+c+(recursive?' (descendentes)':'')+(filter?' (filtro '+filter.field+')':'');
+  const structuredQuery={from:[{collectionId:c,allDescendants:recursive}],limit:MAX_DOCUMENTS+1,
+   ...(filter?{where:{fieldFilter:{field:{fieldPath:filter.field},op:'EQUAL',value:{stringValue:filter.value}}}}:{})};
+  const rows=await request(pathUrl(parent)+':runQuery',{method:'POST',body:{structuredQuery},label});
+  if(!Array.isArray(rows)||!rows.length||rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)||r.error||r.skippedResults||(!r.document&&typeof r.readTime!=='string'&&r.done!==true)))throw Error('Resposta incompleta do Firestore: '+label);
+  const docs=rows.filter(r=>r.document).map(r=>r.document);
+  if(!docs.length&&!rows.some(r=>typeof r.readTime==='string'))throw Error('Consulta vazia sem confirmação de leitura: '+label);
+  if(docs.length>MAX_DOCUMENTS)throw Error('Limite de segurança de documentos excedido: '+label);
+  const seen=new Set();
+  for(const d of docs){
+   const p=segments(d,projectId);
+   if(!actual(d)||p.length<parent.length+2||parent.some((v,k)=>p[k]!==v)||p.at(-2)!==c||
+      (!recursive&&p.length!==parent.length+2)||(filter&&field(d,filter.field)!==filter.value)||seen.has(d.name))
+    throw Error('Consulta retornou documento fora do escopo: '+label);
+   seen.add(d.name);
+  }
+  return docs;
+ }
+ async function exact(parts){const d=await request(pathUrl(parts),{missing:true,label:parts[0]+' (documento raiz)'});if(!d)return null;const p=segments(d,projectId);if(p.join('/')!==parts.join('/')||!actual(d))throw Error('Resposta de documento inválida.');return d;}
+ async function flat(c,f,value){return queryDocuments([],c,{filter:{field:f,value}});}
  async function inventory(scope,onProgress=()=>{},cancelled=()=>false){
   await ensure(scope);const docs=[],seen=new Set(),invites=new Set();let estimatedBytes=0,visited=0;const i=scope.institutionId;
   const guard=()=>{check();if(cancelled())throw Error('Consulta pausada. A instituição permanece em manutenção.');};
   const add=d=>{if(!d||!actual(d))return;if(!allowedDocument(d,scope,invites))return;if(seen.has(d.name))throw Error('Documento duplicado no inventário.');seen.add(d.name);docs.push(d);estimatedBytes+=JSON.stringify(d).length*2;if(docs.length>MAX_DOCUMENTS||estimatedBytes>MAX_BACKUP_BYTES)throw Error('Limite de segurança: divida a operação com suporte técnico (10.000 documentos / 64 MB).');};
-  // Direct documents may not exist; nested collections still need listing.
+  // Only query the known tree beneath this unique institution. Recursive
+  // queries do not depend on parent existence, and every returned document
+  // must still match the versioned path allowlist. No denied query is skipped.
   for(const [root,node] of Object.entries(roots)){
    guard();const d=await exact([root,i]);if(d)add(d);
-   const queue=Object.entries(node).map(([c,child])=>({parts:[root,i,c],node:child}));
-   while(queue.length){guard();const tasks=queue.splice(0,6);const lists=await Promise.all(tasks.map(t=>listPath(t.parts)));guard();
-    for(let j=0;j<tasks.length;j++){const t=tasks[j];for(const d of lists[j]){
-     const p=segments(d,projectId);if(actual(d))add(d);
-     for(const [c,child] of Object.entries(t.node))queue.push({parts:[...p,c],node:child});
-    }}visited+=tasks.length;onProgress(docs.length,visited);
+   for(const [c,recursive] of collectionPlan(node)){
+    guard();
+    const list=await queryDocuments([root,i],c,{recursive});
+    guard();
+    for(const entry of list){
+     if(!pathAllowed(segments(entry,projectId),scope))throw Error('Caminho inesperado em '+root+' / '+c+' — operação interrompida.');
+     add(entry);
+    }
+    onProgress(docs.length,++visited);
    }
   }
   const tables=[...flatPartial,...(scope.mode==='complete'?flatFull:[])];
@@ -86,7 +111,7 @@ export function createResetStore({auth,db,sdk,adminSession,projectId,fetcher=glo
    check();if(cancelled())return {paused:true,deleted:done,total:b.documents.length};
    // Precondition prevents deleting a document changed after the preview; each
    // commit is atomic. No automatic retry of an uncertain commit.
-   await request(urlRoot+':commit',{method:'POST',body:{writes:batch.map(d=>({delete:d.name,currentDocument:{updateTime:d.updateTime}}))}});done+=batch.length;
+   await request(urlRoot+':commit',{method:'POST',label:'exclusão em lote',body:{writes:batch.map(d=>({delete:d.name,currentDocument:{updateTime:d.updateTime}}))}});done+=batch.length;
    onProgress(done,b.documents.length);if((batchIndex+1)%10===0||batchIndex===batches.length-1)await progress(scope,done);
   }
   check();if(cancelled())return {paused:true,deleted:done,total:b.documents.length};

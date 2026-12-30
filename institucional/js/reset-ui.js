@@ -1,5 +1,5 @@
-import {createResetStore} from './reset-store.js?v=1.0';
-import {labels,MAX_BACKUP_BYTES,backup,encodeBackup,decodeBackup,sha256,confirmation} from './reset-model.js?v=1.0';
+import {createResetStore} from './reset-store.js?v=1.0.3';
+import {labels,MAX_BACKUP_BYTES,backup,encodeBackup,decodeBackup,sha256,confirmation} from './reset-model.js?v=1.0.3';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number=n=>Number(n||0).toLocaleString('pt-BR');
 const date=v=>{try{return v?.toDate?.().toLocaleString('pt-BR')||'—'}catch{return '—'}};
@@ -44,7 +44,7 @@ export function mountInstitutionReset(root,options){
  function operation(){
   if(!state||!act())return;const {scope,record}=state,del=scope.phase==='deleting',stats=original?.counts||record.counts;
   shell(`<div class="rset-box"><h3>${esc(scope.institutionName)} — ${modeName(scope.mode)}</h3><p class="rset-muted">ID: <code>${esc(scope.institutionId)}</code><br>Operação: <code>${esc(scope.operationId)}</code><br>Estado: ${esc(names[scope.phase])}</p><div class="rset-warn"><strong>Gravações bloqueadas nesta instituição.</strong> ${del?'A exclusão já foi autorizada; a trava só será liberada após verificação final.':'Ainda não existe autorização de exclusão.'}</div>
-  ${stats?'<div class="rset-total" style="margin-top:14px">'+number(original?.documents.length??record.total)+' documentos</div>'+tableStats(stats):'<p id="rset-scan" class="rset-muted">Buscando documentos, inclusive históricos e subcoleções...</p>'}
+  ${stats?'<div class="rset-total" style="margin-top:14px">'+number(original?.documents.length??record.total)+' documentos</div>'+tableStats(stats):'<p id="rset-scan" class="rset-muted">Consultando coleções e descendentes conhecidos, inclusive históricos...</p>'}
   ${del?`<progress class="rset-progress" id="rset-progress" max="${Math.max(1,record.total)}" value="${record.deletedCount||0}"></progress><p id="rset-progress-label">${number(record.deletedCount)} de ${number(record.total)} documentos removidos</p>`:''}
   </div>
   ${!del&&original?`<div class="rset-box"><h3>Backup obrigatório</h3><p>O arquivo contém os dados que serão removidos, com os caminhos e tipos originais do Firestore. Guarde-o em local privado. O backup não será enviado à nuvem pelo painel.</p><div class="rset-row">${btn('Baixar backup JSON','rset-download')}</div><p class="rset-muted">SHA-256: <code>${esc(hash)}</code></p></div>`:''}
