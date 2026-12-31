@@ -337,13 +337,86 @@ function preserveExistingIds(original,candidate){
  }
  return out;
 }
-// V22.2: procura blocos inteiros (um por vínculo turma/disciplina).
+// Verificação necessária, não suficiente: as aulas de cada recurso são
+// emparelhadas com TODOS os períodos pertencentes a algum bloco válido.
+// Mesmo permitindo fragmentação apenas neste teste matemático, se a
+// capacidade for insuficiente, uma grade integral é impossível.
+function capacityDiagnostics(demands,teachers,classes,subjects,limits,baseLoad,cellCount){
+ const issues=[],byClass=new Map(),byTeacher=new Map(),subNames=new Map(subjects.map(x=>[x.id,x.name]));
+ let minimumMissing=0;
+ const exactDeadline=performance.now()+500;
+ const add=(code,message,deficit)=>{
+  issues.push({code,message,deficit});minimumMissing=Math.max(minimumMissing,deficit);
+ };
+ const missing=demands.filter(d=>!d.options.length);
+ if(missing.length)minimumMissing=Math.max(minimumMissing,missing.reduce((n,d)=>n+d.need,0));
+ for(const d of demands){
+  if(!byClass.has(d.classId))byClass.set(d.classId,[]);byClass.get(d.classId).push(d);
+  if(!byTeacher.has(d.teacherId))byTeacher.set(d.teacherId,[]);byTeacher.get(d.teacherId).push(d);
+  d.union=[...new Set(d.options.flatMap(o=>o.newCells.map(q=>q.k)))];
+  if(!d.options.length){
+   const label=(classes.get(d.classId)?.name||"Turma")+" — "+(subNames.get(d.subjectId)||"Disciplina");
+   add("no-block",label+": "+d.workload+" aula(s), nenhum bloco inteiro compatível.",d.need);
+  }
+ }
+ function groupCheck(group,id,kind,label){
+  const need=group.reduce((n,d)=>n+d.need,0);
+  if(!need)return;
+  if(kind==="teacher"){
+   const cap=Math.max(0,limits.get(id)-(baseLoad.get(id)||0));
+   if(need>cap)add("teacher-limit",label+": "+need+" aula(s) a alocar, mas o limite docente restante é "+cap+".",need-cap);
+  }
+  const tasks=[];
+  for(const d of group)for(let i=0;i<Math.min(d.need,cellCount);i++)tasks.push(d.union);
+  tasks.sort((a,b)=>a.length-b.length);
+  const owner=new Int32Array(cellCount);owner.fill(-1);
+  const seen=new Int32Array(cellCount);
+  let serial=0,matched=0;
+  function match(index){
+   for(const k of tasks[index]){
+    if(seen[k]===serial)continue;seen[k]=serial;
+    if(owner[k]===-1||match(owner[k])){owner[k]=index;return true;}
+   }
+   return false;
+  }
+  for(let i=0;i<tasks.length;i++){serial++;if(match(i))matched++;}
+  if(matched<need){add(kind+"-capacity",label+": "+need+" aula(s) a alocar, mas no máximo "+matched+" podem ocupar períodos compatíveis distintos (mesmo relaxando a continuidade apenas para esta verificação).",need-matched);return;}
+  // Capacidade semanal pode estar cheia, mas a divisão em dias impedir
+  // o encaixe dos blocos (p.ex. três duplas em dois dias de três aulas).
+  // Só declara impossibilidade quando esgota esta busca independente.
+  const active=group.filter(d=>d.need>0);
+  if(active.length>24||performance.now()>=exactDeadline||!active.every(d=>d.options.length))return;
+  const domains=active.map(d=>[...new Set(d.options.map(o=>o.newMask))]);
+  const end=Math.min(exactDeadline,performance.now()+10),failed=new Set();let nodes=0,limited=false;
+  function pack(rest,occupied){
+   if(!rest.length)return true;
+   if(++nodes>3500||performance.now()>=end){limited=true;return false;}
+   const signature=rest.join(",")+":"+occupied.toString(36);
+   if(failed.has(signature))return false;
+   let chosen=-1,opts=null;
+   for(const i of rest){
+    const domain=domains[i].filter(mask=>!(mask&occupied));
+    if(!domain.length){failed.add(signature);return false;}
+    if(!opts||domain.length<opts.length){chosen=i;opts=domain;}
+   }
+   const remaining=rest.filter(i=>i!==chosen);
+   for(const mask of opts){if(pack(remaining,occupied|mask))return true;if(limited)return false;}
+   failed.add(signature);return false;
+  }
+  const possible=pack(domains.map((_,i)=>i),0n);
+  if(!possible&&!limited)add(kind+"-packing",label+": os blocos inteiros não cabem nas janelas individuais disponíveis, mesmo sem disputar horários com os demais recursos.",1);
+ }
+ for(const [id,g] of byClass)groupCheck(g,id,"class",classes.get(id)?.name||"Turma");
+ for(const [id,g] of byTeacher)groupCheck(g,id,"teacher",teachers.get(id)?.name||"Docente");
+ return {issues,minimumMissing,singleBlocks:demands.filter(d=>d.workload===1).length,blocks:demands.length,candidatePositions:demands.reduce((n,d)=>n+d.options.length,0)};
+}
+// V23: procura blocos inteiros, com busca híbrida e diagnóstico de capacidade.
 // A busca usa domínios de inícios válidos, encaminhamento das restrições
 // e retrocesso limitado, com reinícios diversificados. Não fragmenta uma
 // disciplina para aumentar a cobertura, mesmo que strictBlocks=false
 // seja passado por um consumidor antigo.
 const rngSeed=seed=>()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
-export async function generatePlan(s,{preserve=true,optimizeExisting=false,attempts=128,maxMs=20000,onProgress=()=>{},cancelled=()=>false}={}){
+export async function generatePlan(s,{preserve=true,optimizeExisting=false,attempts=512,maxMs=45000,seed=0,seedLessons=null,onProgress=()=>{},cancelled=()=>false}={}){
  if(!Array.isArray(s.curriculum))throw Error("Defina e confirme a distribuição de aulas por turma antes de gerar.");
  const rows=s.curriculum;
  if(!rows.length)throw Error("Cadastre ao menos uma distribuição de aulas.");
@@ -412,6 +485,8 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
   demands.push(d);
  }
  const total=demands.reduce((n,d)=>n+d.workload,0),mandatoryCount=demands.filter(d=>d.mandatory).length;
+ const diagnostics=capacityDiagnostics(demands,teachers,classes,s.subjects,limits,baseLoad,bits.length);
+ const searchCeiling=diagnostics.issues.length?Math.max(0,total-diagnostics.minimumMissing):total;
  // Pressão estática de cada recurso por período: preferir posições que
  // comprometam menos alternativas dos outros vínculos. A regra de bloco
  // e as restrições reais, e não esta pontuação, decidem a validade.
@@ -430,9 +505,9 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
  // O emparelhamento resolve as salas de todas as aulas simultâneas em
  // conjunto, para que uma escolha gulosa de sala não bloqueie um bloco.
  const tasksByCell=new Map();
- function matchRooms(k,extra=null){
+ function matchRooms(k,extra=null,partial=false){
   const list=[...(tasksByCell.get(k)||[]),...(extra?[extra]:[])];
-  if(!list.length)return new Map();
+  if(!list.length)return partial?0:new Map();
   const busy=baseRoom.get(k)||new Set(),owner=new Map(),assigned=new Map();
   const choices=q=>q.roomChoices.filter(id=>!busy.has(id));
   list.sort((a,b)=>choices(a).length-choices(b).length);
@@ -444,8 +519,9 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
    }
    return false;
   }
-  for(const q of list)if(!match(q,new Set()))return null;
-  return assigned;
+  let unmatched=0;
+  for(const q of list)if(!match(q,new Set())){if(!partial)return null;unmatched++;}
+  return partial?unmatched:assigned;
  }
  function materialize(selection){
   const oldTasks=new Map(tasksByCell);tasksByCell.clear();
@@ -469,17 +545,205 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
  }else if(!mandatoryCount){
   best=fixed;bestCount=fixed.length;bestStats=planStats(s,fixed);
  }
+ function selectionFrom(lessons){
+  const byKey=new Map();
+  for(const l of lessons||[]){const k=key(l);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(l);}
+  return demands.flatMap(d=>{
+   const group=byKey.get(d.key)||[];
+   if(group.length!==d.workload)return [];
+   const positions=new Set(group.map(cellKey));
+   const o=d.options.find(x=>x.group.every(q=>positions.has(q.k)));
+   return o?[{d,o}]:[];
+  });
+ }
+ if(Array.isArray(seedLessons)&&!hardIssues(s,seedLessons,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,seedLessons).length&&!blockStats(s,seedLessons,rows).mismatches.size){
+  const prior=selectionFrom(seedLessons);
+  if(prior.filter(x=>x.d.mandatory).length===mandatoryCount){
+   try{
+    const candidate=materialize(prior);
+    if(candidate.length>bestCount&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length){
+     best=candidate;bestCount=candidate.length;bestSelection=prior;bestStats=planStats(s,best);
+    }
+   }catch{/* A semente é apenas uma sugestão; não substitui validação. */}
+  }
+ }
+ let repairMoves=0,repairRuns=0;
+ const baselineEnd=Math.min(deadline,start+Math.min(20000,Math.max(1000,maxMs*.65)));
+ const priorSelection=()=>bestSelection??selectionFrom(best);
+ // Busca temporária com todas as disciplinas. Usa conflitos somente como
+ // função de custo interna; apenas uma seleção sem qualquer conflito é
+ // promovida à proposta. A busca construtiva continua sendo a alternativa
+ // segura, inclusive quando existem incompatibilidades comprovadas.
+ async function conflictRepair(budget,round){
+  if(diagnostics.issues.length||!demands.length||demands.some(d=>!d.options.length)||budget<30)return false;
+  const until=Math.min(deadline,now()+budget),random=rngSeed(((round+17)*27644437+total+Number(seed||0))>>>0);
+  const countsT=new Map(),countsC=new Map(),weightsT=new Map(),weightsC=new Map(),chosen=new Map();
+  const arr=(m,id,weight=false)=>{if(!m.has(id)){const a=new Int32Array(bits.length);if(weight)a.fill(1);m.set(id,a);}return m.get(id);};
+  const ct=d=>arr(countsT,d.teacherId),cc=d=>arr(countsC,d.classId);
+  const wt=d=>arr(weightsT,d.teacherId,true),wc=d=>arr(weightsC,d.classId,true);
+  let iteration=0,lastImprovement=0,bestCost=Infinity;
+  let tabu=new Map();
+  function change(d,o,delta){
+   const t=ct(d),c=cc(d);
+   for(const q of o.newCells){t[q.k]+=delta;c[q.k]+=delta;}
+   for(const q of o.roomCells){
+    if(delta>0){if(!tasksByCell.has(q.k))tasksByCell.set(q.k,[]);tasksByCell.get(q.k).push(q);}
+    else{const list=tasksByCell.get(q.k);list.splice(list.indexOf(q),1);if(!list.length)tasksByCell.delete(q.k);}
+   }
+   if(delta>0)chosen.set(d,o);else chosen.delete(d);
+  }
+  function increment(d,o,weighted=true,baseDeficits=null){
+   const t=ct(d),c=cc(d),a=wt(d),b=wc(d);
+   let cost=0;
+   for(const q of o.newCells)cost+=t[q.k]*(weighted?a[q.k]:1)+c[q.k]*(weighted?b[q.k]:1);
+   for(const q of o.roomCells){
+    const old=baseDeficits?.get(q.k)??matchRooms(q.k,null,true);
+    cost+=(matchRooms(q.k,q,true)-old)*(weighted?3:1);
+   }
+   return cost;
+  }
+  function costAndBad(){
+   let cost=0;const bad=[],roomDeficits=new Map();
+   for(const [k] of tasksByCell){const n=matchRooms(k,null,true);if(n){roomDeficits.set(k,n);cost+=n;}}
+   for(const arr of countsT.values())for(const n of arr)if(n>1)cost+=n*(n-1)/2;
+   for(const arr of countsC.values())for(const n of arr)if(n>1)cost+=n*(n-1)/2;
+   for(const [d,o] of chosen)if(o.newCells.some(q=>ct(d)[q.k]>1||cc(d)[q.k]>1)||o.roomCells.some(q=>roomDeficits.has(q.k)))bad.push(d);
+   return {cost,bad};
+  }
+  const classGroups=new Map();
+  for(const d of demands){if(!classGroups.has(d.classId))classGroups.set(d.classId,[]);classGroups.get(d.classId).push(d);}
+  // Reempacotamento completo da turma. Com as demais turmas temporariamente
+  // fixadas, a penalidade de cada opção é aditiva; as aulas de uma turma
+  // nunca se sobrepõem durante este subproblema. Retrocesso e limite inferior
+  // evitam ficar preso em disciplinas unitárias no final de um dia lotado.
+  function repack(group,weighted=true,perturb=false,budgetNodes=1700){
+   const previous=group.flatMap(d=>chosen.has(d)?[{d,o:chosen.get(d)}]:[]);
+   for(const {d,o} of previous)change(d,o,-1);
+   const scored=new Map(group.map(d=>[d,d.options.map(o=>({o,cost:increment(d,o,weighted)+(perturb?random()*.8:random()*.001)})).sort((a,b)=>a.cost-b.cost)]));
+   let result=null,min=Infinity,nodes=0;
+   if(previous.length===group.length){
+    let mask=0n,ok=true,score=0;
+    for(const {d,o} of previous){
+     if(mask&o.newMask){ok=false;break;}
+     mask|=o.newMask;score+=scored.get(d).find(v=>v.o===o).cost;
+    }
+    if(ok){result=previous;min=score;}
+   }
+   const selected=[];
+   function dfs(rest,mask,cost){
+    if(++nodes>budgetNodes||now()>=until||cost>=min)return;
+    if(!rest.length){result=selected.slice();min=cost;return;}
+    let choice=null,opts=[],rank=Infinity,lower=cost;
+    for(const d of rest){
+     const domain=scored.get(d).filter(v=>!(v.o.newMask&mask));
+     if(!domain.length)return;
+     lower+=domain[0].cost;
+     const metric=domain.length-d.workload*.012;
+     if(metric<rank){choice=d;opts=domain;rank=metric;}
+    }
+    if(lower>=min)return;
+    const remaining=rest.filter(d=>d!==choice);
+    for(const {o,cost:value} of opts){
+     if(nodes>budgetNodes||now()>=until||cost+value>=min)break;
+     selected.push({d:choice,o});dfs(remaining,mask|o.newMask,cost+value);selected.pop();
+     if(min<.001&&!perturb)break;
+    }
+   }
+   dfs(group,0n,0);
+   if(result){for(const {d,o} of result)change(d,o,1);return true;}
+   for(const {d,o} of previous)change(d,o,1);
+   return false;
+  }
+  function initialize(useSeed){
+   tasksByCell.clear();countsT.clear();countsC.clear();weightsT.clear();weightsC.clear();chosen.clear();tabu.clear();
+   const prior=useSeed?new Map(priorSelection().map(({d,o})=>[d,o])):new Map();
+   const groups=[...classGroups.values()].map(group=>({group,rank:group.reduce((n,d)=>n+d.options.length,0)/group.length+random()*5})).sort((a,b)=>a.rank-b.rank);
+   for(const {group} of groups){
+    for(const d of group)if(prior.has(d))change(d,prior.get(d),1);
+    if(repack(group,false,!useSeed,2800))continue;
+    const order=group.filter(d=>!chosen.has(d)).sort((a,b)=>a.options.length-b.options.length);
+    for(const d of order){
+     let bestO=null,bestRank=Infinity;
+     for(const o of d.options){const score=increment(d,o,false)+random()*.25+o.pressure*.015;if(score<bestRank){bestRank=score;bestO=o;}}
+     change(d,bestO,1);
+    }
+   }
+   lastImprovement=iteration;bestCost=Infinity;
+  }
+  repairRuns++;initialize(true);
+  try{
+   while(now()<until&&!cancelled()){
+    if(now()-lastYield>22){onProgress(Math.max(0,bestCount),total,usedAttempts,"repair");await new Promise(r=>setTimeout(r,0));lastYield=now();}
+    const {cost,bad}=costAndBad();repairMoves++;iteration++;
+    if(!cost){
+     const selection=[...chosen].map(([d,o])=>({d,o}));
+     // A carga docente total já passou pelo teste de capacidade.
+     // O emparelhamento de salas é confirmado novamente na materialização.
+     const candidate=materialize(selection);
+     if(candidate.length===total&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,candidate).length){
+      best=candidate;bestCount=total;bestSelection=selection;bestStats=planStats(s,candidate);
+      onProgress(total,total,usedAttempts,"repair");return true;
+     }
+     return false;
+    }
+    if(cost<bestCost){bestCost=cost;lastImprovement=iteration;}
+    if(!bad.length)return false;
+    // Se insistir na mesma vizinhança, penaliza colisões persistentes
+    // e, depois, reinicia com outra combinação. Nenhuma penalidade
+    // torna-se uma regra da grade.
+    if(iteration-lastImprovement>0&&(iteration-lastImprovement)%100===0){
+     for(const d of bad){const o=chosen.get(d);for(const q of o.newCells){if(ct(d)[q.k]>1)wt(d)[q.k]=Math.min(12,wt(d)[q.k]+1);if(cc(d)[q.k]>1)wc(d)[q.k]=Math.min(12,wc(d)[q.k]+1);}}
+    }
+    if(iteration-lastImprovement>Math.max(140,demands.length)){initialize(random()<.55);continue;}
+    if(iteration%3!==0){
+     const d=bad[Math.floor(random()*bad.length)],group=classGroups.get(d.classId);
+     repack(group,true,iteration%7===0,1500);continue;
+    }
+    // Aulas unitárias podem sair de um conflito com custo pequeno,
+    // mas nunca se adia um bloco cuja janela é a única compatível.
+    const movable=bad.filter(d=>d.options.length>1);
+    if(!movable.length){initialize(false);continue;}
+    let d=movable[Math.floor(random()*movable.length)];
+    if(random()<.25){const singles=movable.filter(d=>d.workload===1);if(singles.length)d=singles[Math.floor(random()*singles.length)];}
+    const old=chosen.get(d);
+    change(d,old,-1);
+    const baseDeficits=new Map();
+    for(const o of d.options)for(const q of o.roomCells)if(!baseDeficits.has(q.k))baseDeficits.set(q.k,matchRooms(q.k,null,true));
+    let next=old,min=increment(d,old,true,baseDeficits)+.18;
+    const explore=random()<.035;
+    if(explore)next=d.options[Math.floor(random()*d.options.length)];
+    else for(const o of d.options){
+     const forbidden=tabu.get(d)?.o===o&&tabu.get(d).until>iteration;
+     const rank=increment(d,o,true,baseDeficits)+(forbidden?1.25:0)+random()*.17;
+     if(rank<min){min=rank;next=o;}
+    }
+    change(d,next,1);
+    if(next!==old)tabu.set(d,{o:old,until:iteration+5+Math.floor(random()*7)});
+    if(now()-lastYield>22){onProgress(Math.max(0,bestCount),total,usedAttempts,"repair");await new Promise(r=>setTimeout(r,0));lastYield=now();}
+   }
+   return false;
+  }finally{tasksByCell.clear();}
+ }
  for(let attempt=0;attempt<Math.max(1,attempts)&&!cancelled()&&now()<deadline;attempt++){
+  if(bestCount>=searchCeiling&&!optimizeExisting)break;
+  // Alterna busca exata limitada com busca por conflitos em grades densas.
+  const baseline=attempt<128&&now()<baselineEnd;
+  if(!baseline&&attempt>0&&attempt%4===0&&demands.length>=12&&!optimizeExisting&&!diagnostics.issues.length){
+   const remaining=deadline-now();
+   if(await conflictRepair(Math.min(remaining*.55,attempt===1?3500:5500),attempt))break;
+   if(cancelled()||now()>=deadline)break;
+  }
   usedAttempts++;
-  const random=rngSeed((attempt+1)*81771+total);
+  const random=rngSeed(((attempt+1)*81771+total+Number(seed||0))>>>0);
   const tBusy=new Map(baseTeacher),cBusy=new Map(baseClass),tLoad=new Map(baseLoad);
   tasksByCell.clear();
   const selected=[];
   let nodes=0,full=false;
   // Reinícios limitados: depois da primeira busca, variar o desempate
   // evita repetir os mesmos bloqueios. Orçamento total é compartilhado.
-  const nodeLimit=Math.max(850,demands.length*(attempt===0?10:6));
-  const runDeadline=Math.min(deadline,now()+Math.max(300,Math.min(3500,(deadline-now())*(attempt===0?.45:.25))));
+  const nodeLimit=baseline?Math.max(850,demands.length*(attempt===0?10:6)):Math.max(1250,demands.length*8);
+  const phaseDeadline=baseline?baselineEnd:deadline;
+  const runDeadline=Math.min(phaseDeadline,now()+Math.max(300,Math.min(3500,(phaseDeadline-now())*(attempt===0?.45:.25))));
   const noise=new Map(demands.map(d=>[d,random()]));
   const alive=()=>!cancelled()&&now()<runDeadline&&nodes<nodeLimit&&!full;
   function fits(d,o){
@@ -512,18 +776,29 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
    if(full||!remaining.length)return;
    if(now()-lastYield>20){await new Promise(r=>setTimeout(r,0));lastYield=now();if(!alive())return;}
    let bound=allocated,choice=null,options=[],rank=Infinity;
-   const active=[];
+   const active=[],domains=new Map();
    for(const d of remaining){
     const feasible=d.options.filter(o=>fits(d,o));
     if(!feasible.length){if(d.mandatory)return;continue;}
-    active.push(d);bound+=d.need;
+    active.push(d);domains.set(d,feasible);bound+=d.need;
     // MRV: primeiro vínculos obrigatórios, depois o menor domínio.
     const weight=(d.mandatory?-1e6:0)+feasible.length-(d.workload*.001)+(attempt?noise.get(d)*.9:0);
     if(weight<rank){choice=d;options=feasible;rank=weight;}
    }
    if(!choice||bound<bestCount||(!optimizeExisting&&bound===bestCount))return;
    const rest=active.filter(d=>d!==choice);
-   const ordered=options.map(o=>({o,score:o.pressure/(Math.max(1,choice.need))+(attempt?random()*(attempt%3===0?6:2):o.day*.001+o.slot*.0001)})).sort((a,b)=>a.score-b.score);
+   const neighbors=rest.filter(d=>d.classId===choice.classId||d.teacherId===choice.teacherId);
+   function impact(o){
+    let lost=0;
+    for(const d of neighbors){
+     const domain=domains.get(d);
+     let n=0;for(const other of domain)if(other.newMask&o.newMask)n++;
+     if(n===domain.length)lost+=12+d.need;
+     else lost+=n/domain.length*(1+1/Math.sqrt(domain.length));
+    }
+    return lost;
+   }
+   const ordered=options.map(o=>({o,score:baseline?o.pressure/(Math.max(1,choice.need))+(attempt?random()*(attempt%3===0?6:2):o.day*.001+o.slot*.0001):impact(o)*(attempt%4===0?1.5:.75)+o.pressure/(Math.max(1,choice.need))*.35+(attempt?random()*(attempt%3===0?4:1.25):o.day*.001+o.slot*.0001)})).sort((a,b)=>a.score-b.score);
    for(const {o} of ordered){
     if(!alive())return;
     const undo=place(choice,o);
@@ -540,25 +815,40 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
   // interna de busca, nunca uma restrição adicional do horário.
   let locked=[],seededCount=fixed.length,requiredLeft=mandatoryCount,undos=[];
   if(attempt>1&&attempt%4!==0&&bestCount>fixed.length){
-   const prior=bestSelection??demands.flatMap(d=>{
-    const group=(best||[]).filter(l=>key(l)===d.key);
-    if(group.length!==d.workload)return [];
-    const positions=new Set(group.map(cellKey));
-    const o=d.options.find(x=>x.group.every(q=>positions.has(q.k)));
-    return o?[{d,o}]:[];
-   });
-   const assigned=new Set(prior.map(({d})=>d.i));
+   const prior=priorSelection(),assigned=new Set(prior.map(({d})=>d.i));
    const missing=demands.filter(d=>!assigned.has(d.i)&&d.options.length);
    if(missing.length){
-    const affectedClasses=new Set(missing.map(d=>d.classId)),affectedTeachers=new Set(missing.map(d=>d.teacherId));
-    // Algumas rodadas liberam outras turmas inteiras; outras liberam
-    // as aulas dos docentes diretamente relacionados.
-    for(const c of s.classes)if(random()<(attempt%3===0?.28:.11))affectedClasses.add(c.id);
-    for(const item of prior){
-     const {d,o}=item;
-     if(affectedClasses.has(d.classId)||affectedTeachers.has(d.teacherId)||random()<(attempt%3===1?.16:.05))continue;
-     if(!fits(d,o))continue;
-     undos.push(place(d,o));locked.push(d.i);seededCount+=d.need;requiredLeft-=Number(d.mandatory);
+    const targeted=!baseline&&attempt%3!==0;
+    const target=targeted?missing[Math.floor(random()*missing.length)]:null;
+    let forced=null,released=new Set();
+    if(target){
+     const targetLoad=(baseLoad.get(target.teacherId)||0)+target.need+prior.filter(x=>x.d.teacherId===target.teacherId).reduce((n,x)=>n+x.d.need,0);
+     const conflictList=o=>prior.filter(({d,o:opt})=>
+      ((d.teacherId===target.teacherId||d.classId===target.classId)&&Boolean(opt.newMask&o.newMask))||
+      (o.roomCells.length&&opt.roomCells.some(a=>o.roomCells.some(b=>a.k===b.k&&a.roomChoices.some(id=>b.roomChoices.includes(id)))))||
+      (d.teacherId===target.teacherId&&targetLoad>limits.get(d.teacherId))
+     );
+     const options=target.options.map(o=>{const blockers=conflictList(o);return {o,blockers,rank:blockers.length+blockers.reduce((n,x)=>n+x.d.need,0)*.1+random()*1.8};}).sort((a,b)=>a.rank-b.rank);
+     forced=options[Math.floor(random()*Math.min(options.length,attempt%5===0?6:2))];
+     released=new Set(forced.blockers.map(x=>x.d.i));
+     const affectedClasses=new Set(forced.blockers.map(x=>x.d.classId)),affectedTeachers=new Set(forced.blockers.map(x=>x.d.teacherId));
+     for(const item of prior){
+      if(released.has(item.d.i)||((affectedClasses.has(item.d.classId)||affectedTeachers.has(item.d.teacherId))&&random()<.23)||random()<.035)continue;
+      if(!fits(item.d,item.o))continue;
+      undos.push(place(item.d,item.o));locked.push(item.d.i);seededCount+=item.d.need;requiredLeft-=Number(item.d.mandatory);
+     }
+     if(fits(target,forced.o)){
+      undos.push(place(target,forced.o));locked.push(target.i);seededCount+=target.need;requiredLeft-=Number(target.mandatory);
+     }
+    }else{
+     const affectedClasses=new Set(missing.map(d=>d.classId)),affectedTeachers=new Set(missing.map(d=>d.teacherId));
+     for(const c of s.classes)if(random()<(baseline?(attempt%3===0?.28:.11):.20))affectedClasses.add(c.id);
+     for(const item of prior){
+      const {d,o}=item;
+      if(affectedClasses.has(d.classId)||affectedTeachers.has(d.teacherId)||random()<(baseline?(attempt%3===1?.16:.05):.08))continue;
+      if(!fits(d,o))continue;
+      undos.push(place(d,o));locked.push(d.i);seededCount+=d.need;requiredLeft-=Number(d.mandatory);
+     }
     }
    }
   }
@@ -567,7 +857,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
   for(const undo of undos.reverse())undo();
   onProgress(Math.max(0,bestCount),total,usedAttempts,"search");
   if(full&&(!optimizeExisting||attempt>=2))break;
-  if(!optimizeExisting&&bestCount===total)break;
+  if(!optimizeExisting&&bestCount>=searchCeiling)break;
   if(!demands.some(d=>d.options.length))break;
   await new Promise(r=>setTimeout(r,0));
  }
@@ -587,7 +877,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
   else if(d.teacherMax<d.workload)reason="Disponibilidade docente: maior sequência compatível em um dia é de "+d.teacherMax+" aula(s).";
   else if(d.roomMax<d.workload)reason="Espaços disponíveis não comportam o bloco inteiro no mesmo dia.";
   else if(!d.options.length)reason="Nenhum bloco inteiro disponível com as aulas preservadas e as demais restrições.";
-  return {classId:d.classId,subjectId:d.subjectId,teacherId:d.teacherId,workload:d.workload,placed,missing,reason};
+  return {classId:d.classId,subjectId:d.subjectId,teacherId:d.teacherId,workload:d.workload,placed,missing,reason,positions:d.options.length};
  }).filter(d=>d.missing>0);
  const runs=currentRunLengths(s,best);
  const blockViolations=demands.filter(d=>stats.mismatches.has(d.key)).map(d=>({classId:d.classId,subjectId:d.subjectId,teacherId:d.teacherId,workload:d.workload,expected:[d.workload],found:(runs.get(d.key)||[]).slice(),unmatched:stats.mismatches.get(d.key)}));
@@ -598,5 +888,41 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
  onProgress(best.length,total,usedAttempts,"done");
  return {lessons:best,total,allocated:best.length,withSpace:best.filter(l=>l.spaceId).length,spaceChanges:stats.spaceChanges,pending,retained,attempts:usedAttempts,complete:best.length===total,
   pairs:stats.pairs,triples:stats.triples,quadruples:stats.quadruples,pairedLessons:stats.pairedLessons,tripledLessons:stats.tripledLessons,quadrupledLessons:stats.quadrupledLessons,singleLessons:stats.singleLessons,longRuns:stats.longRuns,longLessons:stats.longLessons,preferredMatched:stats.preferredMatched,
-  quality:{before:metrics(before),after:metrics(stats)},optimization:{examined,repaired:0,improvements:0},noImprovement,strictBlocks:true,strictBlocked:blockViolations.length>0,blockViolations,intervalViolations:[],intervalBlocked:false};
+  diagnostics:{...diagnostics,status:best.length===total?"complete":diagnostics.issues.length?"incompatible":"not-found",elapsedMs:Math.round(now()-start),repairMoves,repairRuns},quality:{before:metrics(before),after:metrics(stats)},optimization:{examined,repaired:0,improvements:0},noImprovement,strictBlocks:true,strictBlocked:blockViolations.length>0,blockViolations,intervalViolations:[],intervalBlocked:false};
+}
+
+// Dados mínimos para reproduzir a geração fora da instituição. Somente
+// campos autorizados; nenhum nome, e-mail, matrícula, ID institucional,
+// identificador original ou documento de professor/aluno é copiado.
+export function anonymizedPlanningDiagnostic(s,proposal=null,mode="replace"){
+ const aliases=(list,prefix)=>new Map((list||[]).map((x,i)=>[x.id,prefix+String(i+1).padStart(3,"0")]));
+ const ts=aliases(s.teachers,"P"),cs=aliases(s.classes,"T"),ss=aliases(s.subjects,"D"),rs=aliases(spacesOf(s),"E");
+ const reference=(m,id)=>id?m.get(id)||"AUSENTE":"";
+ const num=v=>{if(v===null||v===undefined||v==="")return "";const n=Number(v);return Number.isFinite(n)?n:"inválido";};
+ const days=s.days.map((_,i)=>"Dia "+(i+1));
+ const shift=v=>String(v??"").trim()?(shiftName(v)||"Inválido"):"";
+ const privacyAvailability=x=>({
+  shifts:teacherShifts(x).invalid.length?"Inválido":teacherShifts(x).allowed.join(", "),
+  ...(Array.isArray(x.availableDays)?{availableDays:s.days.flatMap((d,i)=>dayAllowed(x,d)?[days[i]]:[])}:{}),
+  unavailable:(Array.isArray(x.unavailable)?x.unavailable:[]).filter(u=>Number.isInteger(u.day)&&Number.isInteger(u.slot)&&u.day>=0&&u.day<s.days.length&&u.slot>=0&&u.slot<s.slots.length).map(u=>({day:u.day,slot:u.slot}))
+ });
+ const time=v=>typeof v==="string"&&/^\d{2}:\d{2}$/.test(v)?v:"00:00";
+ const row=r=>({classId:reference(cs,r.classId),subjectId:reference(ss,r.subjectId),teacherId:reference(ts,r.teacherId),workload:num(r.workload),
+  ...(r.spaceMode?{spaceMode:SPACE_MODES.includes(r.spaceMode)?r.spaceMode:"invalid"}:{}),
+  ...(r.spaceId?{spaceId:reference(rs,r.spaceId)}:{})});
+ const lesson=(l,i)=>({id:"A"+(i+1),classId:reference(cs,l.classId),subjectId:reference(ss,l.subjectId),teacherId:reference(ts,l.teacherId),day:num(l.day),slot:num(l.slot),...(l.spaceId?{spaceId:reference(rs,l.spaceId)}:{})});
+ return {
+  schema:"saberia-diagnostico-horarios-v23",mode:["preserve","optimize","replace"].includes(mode)?mode:"replace",
+  data:{days,slots:s.slots.map((x,i)=>({name:"Período "+(i+1),start:time(x.start),end:time(x.end),break:Boolean(x.break),shift:shift(x.shift)})),
+   teachers:s.teachers.map(x=>({id:ts.get(x.id),name:ts.get(x.id),workload:num(x.workload),...privacyAvailability(x)})),
+   classes:s.classes.map(x=>({id:cs.get(x.id),name:cs.get(x.id),shift:shift(x.shift),students:num(x.students),...(x.homeSpaceId?{homeSpaceId:reference(rs,x.homeSpaceId)}:{})})),
+   subjects:s.subjects.map(x=>({id:ss.get(x.id),name:ss.get(x.id)})),
+   spaces:spacesOf(s).map(x=>({id:rs.get(x.id),name:rs.get(x.id),type:SPACE_TYPES.includes(x.type)?x.type:"Inválido",capacity:num(x.capacity),active:x.active!==false,...privacyAvailability(x)})),
+   requireSpaces:s.requireSpaces===true,curriculum:Array.isArray(s.curriculum)?s.curriculum.map(row):null,lessons:s.lessons.map(lesson)},
+  result:proposal?{total:proposal.total,allocated:proposal.allocated,attempts:proposal.attempts,complete:proposal.complete,
+   diagnostics:proposal.diagnostics?{status:proposal.diagnostics.status,elapsedMs:proposal.diagnostics.elapsedMs,singleBlocks:proposal.diagnostics.singleBlocks,blocks:proposal.diagnostics.blocks,
+    issues:proposal.diagnostics.issues.map(x=>({code:x.code,deficit:x.deficit}))}:null,
+   pending:(proposal.pending||[]).map(x=>({classId:reference(cs,x.classId),subjectId:reference(ss,x.subjectId),teacherId:reference(ts,x.teacherId),workload:x.workload,placed:x.placed,missing:x.missing,positions:x.positions})),
+   lessons:(proposal.lessons||[]).map(lesson)}:null
+ };
 }

@@ -4,8 +4,8 @@ import { defaults } from "./storage.js?v=10";
 import { renderView, slotRow } from "./views.js?v=22";
 import { bindSchedule } from "./schedule.js?v=10";
 import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=22.2";
-import { generatePlan, blockStats, singleDayIssues, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=22.2";
-import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=22.2";
+import { generatePlan, anonymizedPlanningDiagnostic, blockStats, singleDayIssues, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=23";
+import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=23";
 import {renderConsultation,reportCSV,heading} from "./consultation.js?v=13";
 import {readTeacherFile,prepareImport,csvEncode,importTemplate} from "./import-teachers.js?v=22";
 import {renderImport} from "./import-ui.js?v=22";
@@ -1528,9 +1528,16 @@ async function planningAction(name,value){
     await commit(()=>{state.curriculum=legacyCurriculum(state)},"Distribuições copiadas. Revise professor e carga por turma.");return;
   }
   if(name==="discard"){resetPlanning();render();return;}
+  if(name==="diagnostic"){
+    const currentProposal=proposal?.sourceFingerprint===planningFingerprint(state)?proposal:null;
+    download("saberia-diagnostico-horarios-v23.json",JSON.stringify(anonymizedPlanningDiagnostic(state,currentProposal,planningMode),null,2),"application/json");
+    return;
+  }
   if(name==="generate"){
     const snapshot=structuredClone(state);
     try{validateCalendar(snapshot.days,snapshot.slots);}catch(error){planError=error.message;render();return;}
+    const deep=value==="deep",previous=proposal?.sourceFingerprint===planningFingerprint(snapshot)&&proposal.mode===planningMode?proposal:null;
+    const seed=(deep||previous)?crypto.getRandomValues(new Uint32Array(1))[0]:0;
     proposal=null;planError="";progress={text:"Preparando…"};
     const token=++planToken,session=sessionSerial,serial=loadSerial,mode=planningMode;
     render();
@@ -1538,7 +1545,7 @@ async function planningAction(name,value){
     await new Promise(r=>setTimeout(r,30));
     let lastProgress=0,lastStage="";
     try{
-      const result=await generatePlan(snapshot,{preserve:mode==="preserve",optimizeExisting:mode==="optimize",cancelled:()=>token!==planToken||session!==sessionSerial||serial!==loadSerial,onProgress:(placed,total,attempt,stage)=>{
+      const result=await generatePlan(snapshot,{preserve:mode==="preserve",optimizeExisting:mode==="optimize",maxMs:deep?120000:45000,attempts:deep?2048:512,seed,seedLessons:previous?.lessons,cancelled:()=>token!==planToken||session!==sessionSerial||serial!==loadSerial,onProgress:(placed,total,attempt,stage)=>{
         if(token!==planToken)return;const now=performance.now();if(stage===lastStage&&now-lastProgress<120&&stage!=="done")return;lastStage=stage;lastProgress=now;progress={text:placed+"/"+total+" aulas • "+(stage==="repair"?"Realocando aulas pendentes":stage==="done"?"Validando proposta":stage==="refine"?"Refinando a distribuição e as janelas":"tentativa "+attempt)};if(current==="planning")render();
       }});
       if(token!==planToken||!result)return;
