@@ -1,7 +1,7 @@
 // Conselho V8 — configuração institucional e fluxo de reuniões.
 import {createFlowApi} from "./flow-bridge.js?v=8.0";
 import {KINDS,CATALOGS,validateKind,normalize,readRecord,validId} from './model.js?v=8.0';
-export function createConselho({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
+export function createConselho({auth,db,sdk,approvedSession,preferredInstitution,preferredMode=()=>"gestor",back,logout}){
  const {doc,collection,query,where,getDocFromServer,getDocsFromServer,serverTimestamp,runTransaction,onSnapshot,orderBy,limit}=sdk;
  let frame=null,uid=null,stopWatch=null;
  const userRef=u=>doc(db,'users',u),instRef=i=>doc(db,'institutions',i),scopeRef=u=>doc(db,'institution_manager_scopes',u),memRef=(i,u)=>doc(db,'institution_memberships',i+'_'+u);
@@ -17,7 +17,7 @@ export function createConselho({auth,db,sdk,approvedSession,preferredInstitution
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
   const host=document.createElement('div');host.id='conselho-host';
-  frame=document.createElement('iframe');frame.title='SABERIA Conselho de Classe';frame.src='./conselho/?integrado=8.4';
+  frame=document.createElement('iframe');frame.title='SABERIA Conselho de Classe';frame.src='./conselho/?integrado=8.5';
   host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
@@ -32,13 +32,13 @@ export function createConselho({auth,db,sdk,approvedSession,preferredInstitution
    const p=await profile(),role=p.role;
    if(role==='admin_geral'){const inst=await get(instRef(i));if(inst?.status!=='aprovado')throw Error('Instituição não autorizada.');return {id:i,name:inst.name,mode:'admin',role};}
    const scope=await get(scopeRef(u));
-   if(scope?.institutionId===i&&scope.managerUserId===u){
+   if(scope?.institutionId===i&&scope.managerUserId===u&&preferredMode(i)!=='professor'){
     const inst=await get(instRef(i));
-    if(inst?.status==='aprovado'&&inst.managerUserId===u)return {id:i,name:inst.name,mode:'manager',role};
+    if(inst?.status==='aprovado'&&!inst.resetLock&&inst.managerUserId===u)return {id:i,name:inst.name,mode:'manager',role};
     throw Error('Designação institucional não autorizada.');
    }
    const m=await get(memRef(i,u));
-   if(!isMember(m)||m.institutionId!==i||m.userId!==u)throw Error('Acesso institucional não autorizado.');
+   if(!isMember(m)||m.institutionId!==i||m.userId!==u||(preferredMode(i)==='professor'&&m.memberRole!=='professor'))throw Error('Acesso institucional não autorizado.');
    // Leitura autorizada da configuração verifica também instituição aprovada.
    // Não cria índice de Horários nem amplia a leitura de institutions/.
    if(isStaff(m))await get(ref(i,'settings','general'));

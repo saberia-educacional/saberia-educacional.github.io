@@ -1,13 +1,13 @@
 import {id,newId,normalize,readEntry,contextFrom,safeLogo,assist} from './model.js?v=1.0';
 import {proofCatalog,analyzeBundles,summarize as assessmentSummary} from '../../avalia/js/analytics-model.js?v=5.4';
-export function createProfessor({auth,db,sdk,approvedSession,preferredInstitution,back,logout,openModule}){
+export function createProfessor({auth,db,sdk,approvedSession,preferredInstitution,preferredMode=()=>"gestor",back,logout,openModule}){
  const {doc,collection,query,where,orderBy,limit,getDocFromServer,getDocsFromServer,runTransaction,serverTimestamp,setDoc,updateDoc,onSnapshot}=sdk;
  let host=null,frame=null,uid=null,stopWatch=null;
  function close(){if(stopWatch)stopWatch();stopWatch=null;host?.remove();host=null;frame=null;uid=null;}
- function open(){if(!approvedSession())return false;if(frame&&uid===auth.currentUser.uid)return true;close();uid=auth.currentUser.uid;host=document.createElement('div');host.id='professor-host';frame=document.createElement('iframe');frame.title='SABERIA — Professor Digital';frame.src='./professor/?integrado=1.0';host.append(frame);document.body.append(host);return true;}
+ function open(){if(!approvedSession())return false;if(frame&&uid===auth.currentUser.uid)return true;close();uid=auth.currentUser.uid;host=document.createElement('div');host.id='professor-host';frame=document.createElement('iframe');frame.title='SABERIA — Professor Digital';frame.src='./professor/?integrado=1.1';host.append(frame);document.body.append(host);return true;}
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
-  const f=frame,u=uid,assert=()=>{if(frame!==f||requester!==f.contentWindow||auth.currentUser?.uid!==u||!approvedSession())throw Error('Sessão do SABERIA encerrada.');};
+  const f=frame,u=uid,indexed=new Set(),assert=()=>{if(frame!==f||requester!==f.contentWindow||auth.currentUser?.uid!==u||!approvedSession())throw Error('Sessão do SABERIA encerrada.');};
   const ref=(...x)=>doc(db,...x),col=(...x)=>collection(db,...x);
   const get=async r=>{assert();const s=await getDocFromServer(r);assert();return s.exists()?s.data():null};
   const list=async r=>{assert();const s=await getDocsFromServer(r);assert();return s.docs.map(x=>({id:x.id,raw:x.data()}))};
@@ -20,8 +20,13 @@ export function createProfessor({auth,db,sdk,approvedSession,preferredInstitutio
   const staff=m=>m?.status==='ativo'&&['professor','profissional'].includes(m.memberRole)&&m.userId===u;
   async function context(i){valid(i);const p=await profile(),identity=p.name||auth.currentUser.displayName||u;
    if(p.role==='admin_geral'){const inst=await get(institution(i));if(inst?.status!=='aprovado')throw Error('Instituição não autorizada.');return {id:i,name:inst.name,mode:'admin',role:p.role,userName:identity};}
-   const s=await get(scope());if(s?.institutionId===i&&s.managerUserId===u){const inst=await get(institution(i));if(inst?.status!=='aprovado'||inst.managerUserId!==u)throw Error('Designação institucional não autorizada.');return {id:i,name:inst.name,mode:'manager',role:p.role,userName:identity};}
-   const m=await get(member(i));if(!staff(m)||m.institutionId!==i)throw Error('Professor Digital restrito a docentes, profissionais e gestores autorizados.');return {id:i,name:m.institutionName||'Instituição vinculada',mode:'staff',memberRole:m.memberRole,role:p.role,userName:identity};
+   const s=await get(scope());if(s?.institutionId===i&&s.managerUserId===u&&preferredMode(i)!=='professor'){const inst=await get(institution(i));if(inst?.status!=='aprovado'||inst.resetLock||inst.managerUserId!==u)throw Error('Designação institucional não autorizada.');return {id:i,name:inst.name,mode:'manager',role:p.role,userName:identity};}
+   const m=await get(member(i));if(!staff(m)||m.institutionId!==i||(preferredMode(i)==='professor'&&m.memberRole!=='professor'))throw Error('Professor Digital restrito a docentes, profissionais e gestores autorizados.');
+   if(m.memberRole==='professor'&&!indexed.has(i)){
+    await setDoc(ref('institution_schedule_access',i+'_'+u),{institutionId:i,userId:u,membershipId:i+'_'+u,memberRole:'professor',status:'ativo',updatedAt:serverTimestamp()},{merge:true});assert();indexed.add(i);
+   }
+   if(m.memberRole==='professor'){const inst=await get(institution(i));if(inst?.status!=='aprovado'||inst.resetLock)throw Error('Instituição indisponível.');}
+   return {id:i,name:m.institutionName||'Instituição vinculada',mode:'staff',memberRole:m.memberRole,role:p.role,userName:identity};
   }
   async function choices(){const p=await profile(),items=[];
    if(p.role==='admin_geral'){for(const {id:i,raw} of await list(query(col('institutions'),where('status','==','aprovado'))))if(id(i))items.push({id:i,name:raw.name,mode:'admin'});}

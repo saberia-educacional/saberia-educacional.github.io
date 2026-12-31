@@ -3,7 +3,7 @@ import {normalizePlan,MAX_REPORT_PROOFS} from './analytics-model.js?v=5.4';
 import {validId,snapshotQuestion,normalizeProof,readProof} from './proofs-model.js?v=5.4';
 import {normalizeQuestion,canManageQuestion} from './questions-model.js?v=3.1';
 import {buildTargets,normalize,encodeTargets,decodeTargets} from './model.js?v=2.0';
-export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,back,logout}){
+export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,preferredMode=()=>"gestor",back,logout}){
  const {doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot}=sdk;
  let frame=null,uid=null,stopWatch=null;
  const userRef=u=>doc(db,'users',u),instRef=i=>doc(db,'institutions',i),scopeRef=u=>doc(db,'institution_manager_scopes',u);
@@ -30,7 +30,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
   if(!approvedSession())return false;
   if(frame&&uid===auth.currentUser.uid)return true;
   close();uid=auth.currentUser.uid;
-  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?integrado=5.4';host.append(frame);document.body.append(host);return true;
+  const host=document.createElement('div');host.id='avalia-host';frame=document.createElement('iframe');frame.title='SABERIA Avalia+';frame.src='./avalia/?perfis=1&integrado=5.4';host.append(frame);document.body.append(host);return true;
  }
  function connect(requester){
   if(!frame||requester!==frame.contentWindow||uid!==auth.currentUser?.uid||!approvedSession())return null;
@@ -50,7 +50,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
    if(p.role==='admin_geral')mode='admin';
    else{
     const s=await get(scopeRef(capturedUid));
-    if(s?.institutionId===i&&s.managerUserId===capturedUid)mode='manager';
+    if(s?.institutionId===i&&s.managerUserId===capturedUid&&preferredMode(i)!=='professor')mode='manager';
     if(!mode){
      const m=await get(memRef(i,capturedUid));
      if(m?.institutionId!==i||m.userId!==capturedUid||m.status!=='ativo'||m.memberRole!=='professor')throw Error('Acesso institucional não autorizado.');
@@ -58,7 +58,7 @@ export function createAvalia({auth,db,sdk,approvedSession,preferredInstitution,b
     }
    }
    const inst=await get(instRef(i));
-   if(inst?.status!=='aprovado'||(mode==='manager'&&inst.managerUserId!==capturedUid))throw Error('Instituição não autorizada.');
+   if(inst?.status!=='aprovado'||inst.resetLock||(mode==='manager'&&inst.managerUserId!==capturedUid))throw Error('Instituição não autorizada.');
    return {id:i,name:inst.name,mode,role:p.role,userName:p.name||auth.currentUser.displayName||'Usuário',questionAuthor:typeof p.name==='string'&&p.name.length>0&&p.name.length<=100?p.name:'Usuário',preferred:preferredInstitution()===i};
   }
   async function choices(){

@@ -4,7 +4,7 @@ import { defaults } from "./storage.js?v=10";
 import { renderView, slotRow } from "./views.js?v=22";
 import { bindSchedule } from "./schedule.js?v=10";
 import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=23.2";
-import { generatePlan, anonymizedPlanningDiagnostic, blockStats, singleDayIssues, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=23.2";
+import { generatePlan, anonymizedPlanningDiagnostic, blockStats, singleDayIssues, tripleDayIssues, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=23.2";
 import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=23.2";
 import {renderConsultation,reportCSV,heading} from "./consultation.js?v=13";
 import {readTeacherFile,prepareImport,csvEncode,importTemplate} from "./import-teachers.js?v=22";
@@ -16,7 +16,7 @@ import {renderAcademic,renderPersonal,personalSelection} from "./academic-ui.js?
 import {renderDaily,historyRows as dailyHistoryRows} from "./daily-ui.js?v=17";
 import {dateDefault,validDate,activeEvents,prepareDailyEvent} from "./daily.js?v=17";
 import {prepareRequest} from "./requests.js?v=17";
-import {renderRequests} from "./requests-ui.js?v=17";
+import {renderRequests} from "./requests-ui.js?v=17-perfis1";
 import {managerMetrics,renderManagerDashboard,managerReportSheets} from "./manager-dashboard.js?v=23.2";
 import {buildManagerWorkbook,workbookLogo} from "./manager-xlsx.js?v=17";
 import {calendarBounds,inCalendarPeriod,validCalendarDate,normalizeCalendarInput,withCalendar,monthShift} from "./calendar.js?v=17";
@@ -446,7 +446,21 @@ async function getUserInstitutions(user) {
     const membershipSnaps=await portal.memberships();
     for(const membershipDoc of membershipSnaps.docs){
       const membership={...membershipDoc.data(),id:membershipDoc.id};
-      if(membership.userId!==user.uid||membership.status!=="ativo"||seen.has(membership.institutionId))continue;
+      if(membership.userId!==user.uid||membership.status!=="ativo")continue;
+      if(seen.has(membership.institutionId)){
+        // A gestão é conferida pelo escopo; o vínculo docente do mesmo UID
+        // deve ser mantido para o horário pessoal e para a alternância.
+        const own=result.find(x=>x.id===membership.institutionId);
+        if(own&&managerScopeId===own.id&&membership.memberRole==="professor"){
+          try{
+            await portal.setAccess(own.id,membership.id,membership.memberRole);
+            own.membershipId=membership.id;own.memberRole=membership.memberRole;
+          }catch(error){
+            if(portal.preferredMode?.(own.id)==="professor"||error.code!=="permission-denied")throw error;
+          }
+        }
+        continue;
+      }
       try{
         // Primeiro prova o vínculo ao Firestore, depois consulta dados institucionais.
         await portal.setAccess(membership.institutionId,membership.id,membership.memberRole);
@@ -590,7 +604,11 @@ async function selectInstitution(institutionId,preferredPeriod=null,preferredVie
  setSaveState("● Carregando períodos...");
  root.innerHTML='<div class="notice">Carregando os períodos letivos…</div>';
  try{
-  const manager=userProfile?.role==="admin_geral"||(managerScopeId===institutionId&&institution.managerUserId===currentUser.uid);
+  const designated=managerScopeId===institutionId&&institution.managerUserId===currentUser.uid;
+  const teacherMode=designated&&portal.preferredMode?.(institutionId)==="professor";
+  if(teacherMode&&(institution.memberRole!=="professor"||!institution.membershipId))throw Error("Atuação docente não está ativa. Volte ao SABERIA e valide seu vínculo.");
+  const manager=userProfile?.role==="admin_geral"||(designated&&!teacherMode);
+  if(teacherMode&&!preferredView)preferredView="personal";
   const index=await portal.periodIndex(institutionId);
   if(serial!==loadSerial||session!==sessionSerial)return;
   let list=[],legacy=null;
@@ -660,7 +678,7 @@ function stopRequestWatch(){
 }
 function resetRequests(){stopRequestWatch();requestForm={};requestFilter="todas";}
 function canReviewRequests(){return !!(canManage&&activeInstitution&&managerScopeId===activeInstitution.id&&activeInstitution.managerUserId===currentUser.uid);}
-function canSubmitRequest(){return !!(activePeriod?.status==="aberto"&&officialPublication?.status==="publicado"&&publicationConnection==="ready"&&dateConnection()==="ready"&&personalConnection==="ready"&&requestConnection==="ready"&&personalRole()==="professor"&&personalLinks[0]?.kind==="professor");}
+function canSubmitRequest(){return !!(!canManage&&activePeriod?.status==="aberto"&&officialPublication?.status==="publicado"&&publicationConnection==="ready"&&dateConnection()==="ready"&&personalConnection==="ready"&&requestConnection==="ready"&&personalRole()==="professor"&&personalLinks[0]?.kind==="professor");}
 function requestErrorMessage(error){
  const code=String(error?.code||"erro desconhecido").slice(0,80);
  const detail=String(error?.message||"").slice(0,600);
@@ -702,11 +720,11 @@ async function requestAction(name,id){
   if(!confirm("Enviar ao gestor institucional? A grade não será alterada até a aprovação."))return;
  }else{
   const r=requestRows.find(x=>x.id===id&&x.status==="pendente");if(!r)return;
-  if(name==="approve"&&canReviewRequests()){
+  if(name==="approve"&&canReviewRequests()&&r.requesterUid!==currentUser.uid){
    if(dateConnection()!=="ready")return toast("Aguarde a confirmação do calendário e do diário de alterações.","error");
    if(!confirm("Aprovar? O sistema revalidará os conflitos e registrará a alteração apenas se a proposta continuar válida."))return;
    decision="aprovada";
-  }else if(name==="reject"&&canReviewRequests()){
+  }else if(name==="reject"&&canReviewRequests()&&r.requesterUid!==currentUser.uid){
    reason=window.prompt("Motivo da recusa (até 160 caracteres, sem dados sensíveis):","");if(reason===null)return;decision="recusada";
   }else if(name==="withdraw"&&r.requesterUid===currentUser.uid){
    reason=window.prompt("Motivo da retirada (até 160 caracteres):","Retirada pelo professor");if(reason===null)return;decision="retirada";
@@ -1058,7 +1076,7 @@ function render() {
     b.classList.toggle("active",b.dataset.view===current);
     if(b.dataset.view&&b.setAttribute){if(b.dataset.view===current)b.setAttribute("aria-current","page");else b.removeAttribute?.("aria-current");}
   });syncNavGroups();
-  root.innerHTML = current==="reports"?renderReports({canEdit,maintenanceOpen,auditOpen,auditStatus,rows:auditRows,uid:currentUser?.uid}):current==="calendar"?renderCalendar({period:activePeriod,s:calendarBase(),connection:calendarConnection,month:calendarMonth,date:calendarDate,form:calendarForm,writable:canWriteCalendar(),manager:canManage,logo:institutionLogo,institution:activeInstitution.name,baseLabel:officialPublication?.status==="publicado"?"Grade oficial vigente — revisão "+officialPublication.revision:"Rascunho semanal (não oficial)",publicationReady:publicationConnection==="ready"&&officialPublication?.status==="publicado",error:calendarError}):current==="dashboard"?renderManagerDashboard({metrics:currentMetrics(),institution:activeInstitution.name,logo:institutionLogo,editable:canEdit,selected:managerDetail,printing:managerPrinting}):current==="requests"?renderRequests({period:activePeriod,publication:currentDatePublication(),publicationConnection,dailyConnection:dateConnection(),events:dailyEvents,link:personalLinks[0],linkConnection:personalConnection,rows:requestRows,connection:requestConnection,errorDetail:requestError,form:requestForm,filter:requestFilter,manager:canManage,writable:canReviewRequests(),teacher:!canManage&&personalRole()==="professor",focused:entryRequest,canSubmit:canSubmitRequest()}):current==="daily"?renderDaily({inst:activeInstitution.name,p:activePeriod,publication:currentDatePublication(),connection:publicationConnection==="ready"?dateConnection():publicationConnection,events:dailyEvents,date:dailyDate,mode:dailyMode,id:dailyFilter,form:dailyForm,draft:state,manager:canManage,writable:canWriteDaily(),logo:institutionLogo,history:dailyHistoryData,historyRevisions:dailyHistoryRevisions,historyId:dailyHistoryId,historyConnection:dailyHistoryConnection,historyType:dailyHistoryType}):current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),currentDatePublication(),publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage,{connection:dateConnection(),events:dailyEvents,date:dailyDate}):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
+  root.innerHTML = current==="reports"?renderReports({canEdit,maintenanceOpen,auditOpen,auditStatus,rows:auditRows,uid:currentUser?.uid}):current==="calendar"?renderCalendar({period:activePeriod,s:calendarBase(),connection:calendarConnection,month:calendarMonth,date:calendarDate,form:calendarForm,writable:canWriteCalendar(),manager:canManage,logo:institutionLogo,institution:activeInstitution.name,baseLabel:officialPublication?.status==="publicado"?"Grade oficial vigente — revisão "+officialPublication.revision:"Rascunho semanal (não oficial)",publicationReady:publicationConnection==="ready"&&officialPublication?.status==="publicado",error:calendarError}):current==="dashboard"?renderManagerDashboard({metrics:currentMetrics(),institution:activeInstitution.name,logo:institutionLogo,editable:canEdit,selected:managerDetail,printing:managerPrinting}):current==="requests"?renderRequests({period:activePeriod,publication:currentDatePublication(),publicationConnection,dailyConnection:dateConnection(),events:dailyEvents,link:personalLinks[0],linkConnection:personalConnection,rows:requestRows,connection:requestConnection,errorDetail:requestError,form:requestForm,filter:requestFilter,manager:canManage,writable:canReviewRequests(),teacher:!canManage&&personalRole()==="professor",uid:currentUser?.uid,focused:entryRequest,canSubmit:canSubmitRequest()}):current==="daily"?renderDaily({inst:activeInstitution.name,p:activePeriod,publication:currentDatePublication(),connection:publicationConnection==="ready"?dateConnection():publicationConnection,events:dailyEvents,date:dailyDate,mode:dailyMode,id:dailyFilter,form:dailyForm,draft:state,manager:canManage,writable:canWriteDaily(),logo:institutionLogo,history:dailyHistoryData,historyRevisions:dailyHistoryRevisions,historyId:dailyHistoryId,historyConnection:dailyHistoryConnection,historyType:dailyHistoryType}):current==="academic"?renderAcademic(state,activePeriod,academicMembers,academicLinks,academicConnection,academicSelected,guardianLinks,guardianConnection):current==="personal"?renderPersonal(activeInstitution.name,activePeriod,personalRole(),currentDatePublication(),publicationConnection,personalLinks,personalConnection,personalSelected,institutionLogo,canManage,{connection:dateConnection(),events:dailyEvents,date:dailyDate}):current==="periods"?renderPeriods(periodIndexReady,periods,activePeriod,legacyPublication,periodDateEdit):current==="history"?renderHistory(activeInstitution.name,activePeriod,historyRows,historyConnection,historySelected,historyFilters,institutionLogo):current==="official"?renderPublication(state,activeInstitution.name,canEdit,officialPublication,publicationConnection,publicationPeriod,officialFilters,officialDraftChanged(),institutionLogo):
     (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):
     current==="consultation"?renderConsultation(state,activeInstitution.name+" — "+(activePeriod?.name||"")+" — RASCUNHO (não oficial)",consultationFilters,false,institutionLogo):
     current==="spaces"?renderSpaces(state,canEdit):
@@ -1530,7 +1548,8 @@ async function planningAction(name,value){
   if(name==="discard"){resetPlanning();render();return;}
   if(name==="diagnostic"){
     const currentProposal=proposal?.sourceFingerprint===planningFingerprint(state)?proposal:null;
-    download("saberia-diagnostico-horarios-v23_2.json",JSON.stringify(anonymizedPlanningDiagnostic(state,currentProposal,planningMode),null,2),"application/json");
+    const diagnostic=anonymizedPlanningDiagnostic(state,currentProposal,planningMode);
+    download(diagnostic.schema.replaceAll(".","_")+".json",JSON.stringify(diagnostic,null,2),"application/json");
     return;
   }
   if(name==="generate"){
@@ -1559,7 +1578,9 @@ async function planningAction(name,value){
     const p=proposal,session=sessionSerial,serial=loadSerial,institutionId=activeInstitution.id;
     if(p.sourceFingerprint!==planningFingerprint(state)){resetPlanning();render();return toast("A grade mudou. Gere uma nova proposta.","error");}
     if(!p.allocated)return toast("Não há aulas alocadas para aplicar.","error");
-    const errors=[...hardIssues(state,p.lessons,state.curriculum,{requireCurriculum:true}),...singleDayIssues(state,p.lessons)];
+    // Compatibilidade: V23.1 mantém a antiga validação rígida; V23.2
+    // trata as combinações como preferência, identificada pelas métricas.
+    const errors=[...hardIssues(state,p.lessons,state.curriculum,{requireCurriculum:true}),...singleDayIssues(state,p.lessons),...(!Object.hasOwn(p.diagnostics||{},"preferredDays")?tripleDayIssues(state,p.lessons,state.curriculum):[])];
     if(errors.length)return toast("Proposta inválida: "+errors[0].message,"error");
     const blockCheck=blockStats(state,p.lessons,state.curriculum);
     if(blockCheck.preferredMatched!==p.lessons.length)return toast("Cada disciplina da turma deve ter toda a carga em um único bloco consecutivo no mesmo dia. Gere outra proposta.","error");

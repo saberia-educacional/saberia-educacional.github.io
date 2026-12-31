@@ -154,6 +154,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 /* Identidade visual da instituição — mantém a marca SABERIA. */
 .app-institution-brand{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#fff;border:1px solid #dbe3ec;border-radius:12px;padding:10px 16px;margin:0 0 16px;color:#173d69}
 .app-institution-brand img{max-width:144px;max-height:64px;object-fit:contain}
+#app-institution-mode-label[hidden]{display:none!important}
 .app-institution-brand small{display:block;color:#64748b;font-size:11px}
 .app-institution-brand strong{display:block;font-size:15px}
 .app-institution-brand select{margin-left:auto;max-width:100%;padding:8px;border:1px solid #d7e0eb;border-radius:8px;background:#fff;color:#173d69}
@@ -311,7 +312,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
   <main class="app-main">
    <div class="app-top"><div><h1 id="app-page-title">Visão geral</h1><p>Seu espaço de aprendizagem, criação e colaboração.</p></div><div class="app-top-actions"><button type="button" class="saberia-bell" id="saberia-notification-button" aria-label="Notificações" aria-controls="saberia-notification-panel" aria-expanded="false"><span aria-hidden="true">🔔</span><span id="saberia-notification-count" class="saberia-bell-count" hidden>0</span></button><div class="app-user"><div class="app-avatar" id="app-avatar">S</div><div><strong id="app-user-name">Usuário</strong><br><span id="app-user-role">Membro SABERIA</span></div></div></div></div>
    <section id="saberia-notification-panel" class="saberia-notification-panel" aria-label="Central de notificações" hidden><div class="saberia-notification-head"><div><h2>Notificações</h2><p id="saberia-notification-label" role="status">Carregando notificações…</p></div><button type="button" class="saberia-notice-read" id="saberia-notification-close" aria-label="Fechar notificações">Fechar</button></div><div class="saberia-notification-controls"><select id="saberia-notification-filter" aria-label="Filtrar notificações"><option value="all">Todas</option><option value="unread">Não lidas</option></select><button type="button" class="saberia-notice-read" id="saberia-notification-refresh">Atualizar</button><button type="button" class="saberia-notice-read" id="saberia-notification-read-all">Marcar todas como lidas</button></div><div id="saberia-notification-list" class="saberia-notification-list"></div></section>
-   <div id="app-institution-brand" class="app-institution-brand" hidden><img id="app-institution-logo" alt="Logo institucional" hidden><div><small>Instituição vinculada</small><strong id="app-institution-name"></strong></div><select id="app-institution-picker" aria-label="Selecionar instituição" hidden></select></div>
+   <div id="app-institution-brand" class="app-institution-brand" hidden><img id="app-institution-logo" alt="Logo institucional" hidden><div><small>Instituição vinculada</small><strong id="app-institution-name"></strong></div><select id="app-institution-picker" aria-label="Selecionar instituição" hidden></select><label id="app-institution-mode-label" style="display:flex;align-items:center;gap:6px" hidden><span style="font-size:12px;font-weight:600">Ambiente</span><select id="app-institution-mode" aria-label="Alternar perfil institucional"><option value="gestor">Gestão institucional</option><option value="professor">Ambiente do professor</option></select></label></div>
    <div id="app-view"></div>
   </main>
  </div>
@@ -323,10 +324,11 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebas
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, updateDoc, serverTimestamp, query, where, writeBatch, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction, orderBy, limit, deleteField } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
-import {createConselho} from "./conselho/js/bridge.js?v=8.4";
-import {createProfessor} from "./professor/js/bridge.js?v=1.0";
+import {managerDesignation,ownMembership,institutionModes,institutionalRoleLabel,changeManagerTeachingRole} from "./institucional/js/profile-modes.js?v=1.0";
+import {createConselho} from "./conselho/js/bridge.js?v=8.5";
+import {createProfessor} from "./professor/js/bridge.js?v=1.1";
 import {mountInstitutionReset} from "./institucional/js/reset-ui.js?v=1.0.3";
-import {createAvalia} from "./avalia/js/bridge.js?v=5.4";
+import {createAvalia} from "./avalia/js/bridge.js?v=5.5";
 import {mountAcademicStudents} from "./institucional/js/students-ui.js?v=5.3.2";
 import {createAcademicStudentsStore} from "./institucional/js/students-store.js?v=5.3.2";
 import {mountInvitationBatch} from "./institucional/js/invitations-ui.js?v=5.3.1";
@@ -355,8 +357,58 @@ let currentProfileUid = null;
 let authEpoch = 0;
 let authOperation = false;
 let managerInstitution=null,managerMembers=[];
+ // Escolha de interface vinculada à sessão e instituição. A autorização
+ // é sempre revalidada pelos módulos e regras, não por este estado.
+ let institutionModeChoice=null;
+ function preferredInstitutionMode(id){
+  return institutionModeChoice&&institutionModeChoice.uid===auth.currentUser?.uid&&institutionModeChoice.institutionId===id&&institutionModeChoice.mode==='professor'?'professor':'gestor';
+ }
+ function closeInstitutionModules(){closeHorarios();avalia.close();conselho.close();professor.close();}
+ async function switchInstitutionMode(id,mode){
+  if(!approvedSession()||adminSession()||!['gestor','professor'].includes(mode))throw Error('Perfil institucional indisponível.');
+  const uid=auth.currentUser.uid;
+  const [i,s,m,u]=await Promise.all([getDocFromServer(doc(db,'institutions',id)),getDocFromServer(scopeRef(uid)),getDocFromServer(doc(db,'institution_memberships',id+'_'+uid)),getDocFromServer(doc(db,'users',uid))]);
+  requireSession(uid);
+  const inst=i.exists()?i.data():null,scope=s.exists()?s.data():null,member=m.exists()?m.data():null;
+  if(!u.exists()||u.data().status!=='aprovado'||!managerDesignation(inst,scope,id,uid)||!institutionModes(inst,scope,member,id,uid).includes(mode))throw Error('O perfil selecionado não está ativo para esta conta.');
+  // Não deixa listeners, rascunhos de tela ou pontes do modo anterior vivos.
+  closeInstitutionModules();
+  institutionModeChoice={uid,institutionId:id,mode};
+  const choice=brandChoices.find(x=>x.id===id);
+  if(choice){choice.manager=true;choice.memberRole=member?.memberRole;renderDashboardBrandChoice(id,uid,brandLoadToken);}
+  else{await loadDashboardBranding(uid);requireSession(uid);}
+  showAppHome();startNotifications(uid);
+  return mode;
+ }
+ window.switchInstitutionMode=async function(id,mode){
+  try{await switchInstitutionMode(id,mode);toast(mode==='professor'?'Ambiente do professor ativado.':'Gestão institucional ativada.');}
+  catch(error){console.error(error);toast(error.message||'Não foi possível alternar o ambiente.');const pick=document.getElementById('app-institution-mode');if(pick)pick.value=preferredInstitutionMode(id);}
+ };
+ async function updateManagerTeaching(institutionId,managerUid,enable){
+  const uid=auth.currentUser?.uid;
+  if(!approvedSession()||!uid)throw Error('Entre com uma conta aprovada.');
+  return changeManagerTeachingRole({db,sdk:{doc,runTransaction,serverTimestamp},actorUid:uid,actorAdmin:adminSession(),institutionId,managerUid,enable,
+    assertSession:()=>{requireSession(uid);if(!approvedSession())throw Error('Sessão encerrada.');}});
+ }
+ window.setOwnTeachingRole=async function(enable){
+  try{
+   const inst=await requireManagedContext(),uid=auth.currentUser.uid;
+   if(!confirm(enable?'Ativar a atuação de professor nesta instituição com o mesmo e-mail, mantendo a gestão?':'Desativar a atuação docente? A gestão e o histórico serão preservados. Os vínculos acadêmicos existentes ficarão indisponíveis como professor até nova ativação.'))return;
+   await updateManagerTeaching(inst.id,uid,Boolean(enable));requireSession(uid);
+   if(!enable&&preferredInstitutionMode(inst.id)==='professor'){closeInstitutionModules();institutionModeChoice=null;}
+   await loadDashboardBranding(uid);requireSession(uid);
+   toast(enable?'Perfil docente ativado. Associe sua conta ao cadastro docente no Saberia Horários.':'Atuação docente desativada. Gestão preservada.');
+   await window.loadInstitutionManagerPanel();
+  }catch(error){console.error(error);toast(error.message||'Não foi possível atualizar a atuação docente.');}
+ };
+ window.adminSetManagerTeachingRole=async function(institutionId,managerUid,enable){
+  if(!adminSession())return toast('Acesso restrito.');
+  try{if(!confirm(enable?'Ativar também o perfil docente do gestor?':'Desativar o perfil docente do gestor, mantendo a gestão e o histórico?'))return;
+   await updateManagerTeaching(institutionId,managerUid,Boolean(enable));toast('Perfil institucional atualizado.');await loadAdminInstitutions();
+  }catch(error){console.error(error);toast(error.message||'Não foi possível atualizar o perfil docente.');}
+ };
 function clearAccessContext(){
- professor.close();conselho.close();avalia.close();resetNotifications();resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
+ institutionModeChoice=null;professor.close();conselho.close();avalia.close();resetNotifications();resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
  window.adminUsersCache=[];window.saberiaInstitutions=[];window.saberiaApprovedUsers=[];
  window.saberiaInstitutionMemberships=[];window.saberiaAllUsers=[];window.saberiaManagerScopes=[];
  const nav=document.getElementById('admin-nav');if(nav)nav.style.display='none';
@@ -379,6 +431,7 @@ function resetDashboardBranding(){
  if(brandUnsubscribe){brandUnsubscribe();brandUnsubscribe=null;}
  brandChoices=[];dashboardBrandId=null;
  const box=document.getElementById('app-institution-brand'),img=document.getElementById('app-institution-logo');
+ const modeLabel=document.getElementById('app-institution-mode-label');if(modeLabel)modeLabel.hidden=true;
  if(box)box.hidden=true;if(img){img.hidden=true;img.removeAttribute('src');}
 }
 function renderDashboardBrandChoice(id,uid,token){
@@ -394,6 +447,21 @@ function renderDashboardBrandChoice(id,uid,token){
  pick.innerHTML=brandChoices.map(x=>`<option value="${escapeHtml(x.id)}">${escapeHtml(x.name||'Instituição')}</option>`).join('');
  pick.value=id;pick.hidden=brandChoices.length<2;
  pick.onchange=()=>renderDashboardBrandChoice(pick.value,uid,token);
+ const modeLabel=document.getElementById('app-institution-mode-label'),modePick=document.getElementById('app-institution-mode');
+ const dual=choice.manager&&choice.memberRole==='professor';
+ // Se o vínculo docente tiver sido desativado, encerra os ambientes abertos
+ // sem elevar silenciosamente para o modo de gestão.
+ const requestedTeacher=choice.manager&&preferredInstitutionMode(id)==='professor';
+ if(requestedTeacher&&!dual)closeInstitutionModules();
+ if(modeLabel&&modePick){modeLabel.hidden=!dual&&!requestedTeacher;modePick.value=preferredInstitutionMode(id);const option=modePick.querySelector?.('option[value="professor"]');if(option)option.disabled=!dual;modePick.onchange=()=>window.switchInstitutionMode(id,modePick.value);}
+ const roleNode=document.getElementById('app-user-role'),managerNav=document.getElementById('institution-manager-nav');
+ if(choice.manager){
+  if(roleNode)roleNode.textContent=requestedTeacher?(dual?'Professor':'Professor — vínculo não confirmado'):'Administrador institucional';
+  if(managerNav)managerNav.style.display=preferredInstitutionMode(id)==='professor'?'none':'block';
+ }else if(!adminSession()){
+  if(roleNode)roleNode.textContent=({professor:'Professor',estudante:'Estudante',responsavel:'Responsável',profissional:'Profissional'})[choice.memberRole]||currentProfile?.perfil||'Membro SABERIA';
+  if(managerNav)managerNav.style.display=brandChoices.some(x=>x.manager&&preferredInstitutionMode(x.id)!=='professor')?'block':'none';
+ }
  brandUnsubscribe=onSnapshot(brandingRef(id),{includeMetadataChanges:true},snap=>{
   if(token!==brandLoadToken||dashboardBrandId!==id||!sameSession(uid)||!approvedSession())return;
   const url=!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites&&snap.exists()?safeBrandLogo(snap.data().logoDataUrl):'';
@@ -419,7 +487,8 @@ async function loadDashboardBranding(uid){
   for(const membership of memberships.docs){
    if(!valid())return;
    const m=membership.data();
-   if(found.has(m.institutionId)||m.userId!==uid||m.status!=='ativo')continue;
+   if(m.userId!==uid||m.status!=='ativo')continue;
+   if(found.has(m.institutionId)){const x=found.get(m.institutionId);x.memberRole=m.memberRole;x.membershipId=membership.id;continue;}
    try{
     const institutionId=m.institutionId;
     // A regra exige o vínculo real, mesmo para um índice de acesso já existente.
@@ -509,7 +578,7 @@ let pendingModule=new URLSearchParams(window.location.search).get('modulo');
 let pendingAvalia=pendingModule==='avalia';
 let pendingConselho=pendingModule==='conselho';
 let pendingProfessor=pendingModule==='professor';
-const professor=createProfessor({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot,orderBy,limit},approvedSession,preferredInstitution:()=>dashboardBrandId,back:()=>showAppHome(),logout:()=>window.firebaseLogout(),openModule:k=>openAppModule(k)});
+const professor=createProfessor({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot,orderBy,limit},approvedSession,preferredInstitution:()=>dashboardBrandId,preferredMode:preferredInstitutionMode,back:()=>showAppHome(),logout:()=>window.firebaseLogout(),openModule:k=>openAppModule(k)});
 window.getSaberiaProfessorSession=requester=>professor.connect(requester);
 function clearProfessorIntent(){
  pendingProfessor=false;const url=new URL(window.location.href);
@@ -530,7 +599,7 @@ window.openProfessorEntry=function(){
  openModal('login');
 };
 
-const conselho=createConselho({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,serverTimestamp,runTransaction,onSnapshot,orderBy,limit},approvedSession,preferredInstitution:()=>dashboardBrandId,back:()=>showAppHome(),logout:()=>window.firebaseLogout()});
+const conselho=createConselho({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,serverTimestamp,runTransaction,onSnapshot,orderBy,limit},approvedSession,preferredInstitution:()=>dashboardBrandId,preferredMode:preferredInstitutionMode,back:()=>showAppHome(),logout:()=>window.firebaseLogout()});
 window.getSaberiaConselhoSession=requester=>conselho.connect(requester);
 function clearConselhoIntent(){
  pendingConselho=false;const url=new URL(window.location.href);
@@ -550,7 +619,7 @@ window.openConselhoEntry=function(){
  if(auth.currentUser){renderAccount(auth.currentUser,currentProfile);return;}
  openModal('login');
 };
-const avalia=createAvalia({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot},approvedSession,preferredInstitution:()=>dashboardBrandId,back:()=>showAppHome(),logout:()=>window.firebaseLogout()});
+const avalia=createAvalia({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot},approvedSession,preferredInstitution:()=>dashboardBrandId,preferredMode:preferredInstitutionMode,back:()=>showAppHome(),logout:()=>window.firebaseLogout()});
 window.getSaberiaAvaliaSession=requester=>avalia.connect(requester);
 function clearAvaliaIntent(){
  pendingAvalia=false;const url=new URL(window.location.href);
@@ -612,7 +681,7 @@ function openHorarios(view=pendingHorariosView,context=null){
  const host=document.createElement('div');host.id='horarios-host';
  const frame=document.createElement('iframe');frame.id='horarios-frame';frame.title='Saberia Horários';
  horariosSessionUid=auth.currentUser.uid;horariosFrame=frame;
- const params=new URLSearchParams({integrado:'20'});if(requested)params.set('view',requested);if(shared)params.set('share',shared);
+ const params=new URLSearchParams({integrado:'20',perfis:'1'});if(requested)params.set('view',requested);if(shared)params.set('share',shared);
  if(context){for(const k of ['institution','period','day','request','student'])if(context[k])params.set(k,String(context[k]));}
  frame.src='./horarios/?'+params.toString();host.appendChild(frame);document.body.appendChild(host);
  return true;
@@ -714,6 +783,7 @@ window.getSaberiaHorariosSession=function(requester){
    const error=new Error('Sessão SABERIA encerrada. Volte à página principal.');error.code='session-ended';throw error;
   }
  };
+ const assertManagementMode=id=>{assertSession();if(preferredInstitutionMode(id)==='professor')throw Error('Alterne para Gestão institucional antes desta operação.');};
  const get=async (name,id)=>{assertSession();const snap=await getDocFromServer(doc(db,name,id));assertSession();return snap;};
  const find=async (name,...conditions)=>{assertSession();const snaps=await getDocsFromServer(query(collection(db,name),...conditions));assertSession();return snaps;};
  return Object.freeze({
@@ -751,14 +821,15 @@ window.getSaberiaHorariosSession=function(requester){
   institution(id){return get('institutions',id);},
   branding(id){assertSession();return getDocFromServer(brandingRef(id));},
   preferredInstitution(){assertSession();return dashboardBrandId;},
+  preferredMode(id){assertSession();return preferredInstitutionMode(id);},
   selectBrandInstitution(id){assertSession();if(brandChoices.some(x=>x.id===id))renderDashboardBrandChoice(id,uid,brandLoadToken);},
   approvedInstitutions(){if(!adminSession())throw new Error('Consulta global restrita.');return find('institutions',where('status','==','aprovado'));},
   memberships(){return find('institution_memberships',where('userId','==',uid),where('status','==','ativo'));},
   managerScope(){return get('institution_manager_scopes',uid);},
   periodIndex(id){assertSession();return getDocFromServer(periodRoot(id));},
-  periods(id,manager){assertSession();const c=periodCollection(id);return getDocsFromServer(manager?c:query(c,where('publicationStatus','==','publicado')));},
+  periods(id,manager){if(manager)assertManagementMode(id);assertSession();const c=periodCollection(id);return getDocsFromServer(manager?c:query(c,where('publicationStatus','==','publicado')));},
   legacyPublication(id){assertSession();return getDocFromServer(doc(db,'institution_schedule_publications',id));},
-  async migratePeriods(id,input,seed){
+  async migratePeriods(id,input,seed){assertManagementMode(id);
    assertSession();const clean=cleanPeriod(input),key=clean.key;
    const marker=periodRoot(id),meta=periodRef(id,key),oldDraft=doc(db,'institution_schedules',id),oldPub=doc(db,'institution_schedule_publications',id);
    return runTransaction(db,async tx=>{
@@ -784,7 +855,7 @@ window.getSaberiaHorariosSession=function(requester){
     return key;
    });
   },
-  async createPeriod(id,input,sourceKey,seed){
+  async createPeriod(id,input,sourceKey,seed){assertManagementMode(id);
    assertSession();const clean=cleanPeriod(input),key=clean.key;
    return runTransaction(db,async tx=>{
     assertSession();
@@ -802,7 +873,7 @@ window.getSaberiaHorariosSession=function(requester){
     return key;
    });
   },
-  async setPeriodDates(id,key,startDate,endDate){
+  async setPeriodDates(id,key,startDate,endDate){assertManagementMode(id);
    assertSession();
    return runTransaction(db,async tx=>{
     assertSession();const ref=periodRef(id,key),snap=await tx.get(ref);
@@ -811,7 +882,7 @@ window.getSaberiaHorariosSession=function(requester){
     tx.update(ref,{startDate:clean.startDate,endDate:clean.endDate});
    });
   },
-  async setPeriodStatus(id,key,status){
+  async setPeriodStatus(id,key,status){assertManagementMode(id);
    assertSession();
    if(!['aberto','encerrado'].includes(status))throw new Error('Situação inválida.');
    return runTransaction(db,async tx=>{
@@ -820,13 +891,13 @@ window.getSaberiaHorariosSession=function(requester){
     tx.update(ref,{status});return status;
    });
   },
-  academicMembers(id){
+  academicMembers(id){assertManagementMode(id);
    assertSession();
    return getDocsFromServer(query(collection(db,'institution_memberships'),where('institutionId','==',id)));
   },
-  academicLinks(id,key){assertSession();return getDocsFromServer(academicCollection(id,key));},
-  guardianLinks(id,key,guardianUid){assertSession();return getDocsFromServer(guardianCollection(id,key,guardianUid));},
-  async saveAcademicLink(id,key,membershipId,targetId){
+  academicLinks(id,key){assertManagementMode(id);assertSession();return getDocsFromServer(academicCollection(id,key));},
+  guardianLinks(id,key,guardianUid){assertManagementMode(id);assertSession();return getDocsFromServer(guardianCollection(id,key,guardianUid));},
+  async saveAcademicLink(id,key,membershipId,targetId){assertManagementMode(id);
    assertSession();
    return runTransaction(db,async tx=>{
     assertSession();
@@ -842,10 +913,10 @@ window.getSaberiaHorariosSession=function(requester){
     tx.set(academicRef(id,key,m.userId),data);
    });
   },
-  async removeAcademicLink(id,key,userId){
+  async removeAcademicLink(id,key,userId){assertManagementMode(id);
    assertSession();return deleteDoc(academicRef(id,key,userId));
   },
-  async saveGuardianLink(id,key,guardianMembershipId,studentMembershipId){
+  async saveGuardianLink(id,key,guardianMembershipId,studentMembershipId){assertManagementMode(id);
    assertSession();
    return runTransaction(db,async tx=>{
     assertSession();
@@ -858,7 +929,7 @@ window.getSaberiaHorariosSession=function(requester){
     tx.set(guardianRef(id,key,g.userId,s.userId),{guardianUserId:g.userId,guardianMembershipId,studentUserId:s.userId,studentMembershipId,updatedAt:serverTimestamp(),updatedBy:uid});
    });
   },
-  async removeGuardianLink(id,key,guardianUid,studentUid){
+  async removeGuardianLink(id,key,guardianUid,studentUid){assertManagementMode(id);
    assertSession();return deleteDoc(guardianRef(id,key,guardianUid,studentUid));
   },
   watchAcademicPersonal(id,key,role,onData,onError){
@@ -903,7 +974,7 @@ window.getSaberiaHorariosSession=function(requester){
    }else onData([]);
    return stop;
   },
-  async shareSettings(id,key,mode){
+  async shareSettings(id,key,mode){assertManagementMode(id);
    assertSession();if(!SHARE_MODES.includes(mode))throw new Error('Modalidade inválida.');
    const policy=await getDocFromServer(sharePolicyRef(id,key,mode));
    assertSession();if(!policy.exists())return null;
@@ -913,7 +984,7 @@ window.getSaberiaHorariosSession=function(requester){
    }
    assertSession();return {...data,available};
   },
-  async saveShareSettings(id,key,mode,input){
+  async saveShareSettings(id,key,mode,input){assertManagementMode(id);
    assertSession();if(!SHARE_MODES.includes(mode))throw new Error('Modalidade inválida.');
    return runTransaction(db,async tx=>{
     assertSession();
@@ -969,7 +1040,7 @@ window.getSaberiaHorariosSession=function(requester){
    const stop=()=>{closed=true;unsub();if(horariosCalendarUnsubscribe===stop)horariosCalendarUnsubscribe=null;};
    horariosCalendarUnsubscribe=stop;return stop;
   },
-  async saveCalendarDate(id,key,date,input){
+  async saveCalendarDate(id,key,date,input){assertManagementMode(id);
    assertSession();if(!validCalendarDate(date))throw new Error('Data inválida.');
    return runTransaction(db,async tx=>{
     assertSession();
@@ -1004,14 +1075,14 @@ window.getSaberiaHorariosSession=function(requester){
    const stop=()=>{closed=true;unsub();if(horariosDailyUnsubscribe===stop)horariosDailyUnsubscribe=null;};
    horariosDailyUnsubscribe=stop;return stop;
   },
-  async dailyHistory(id,key,rev){
+  async dailyHistory(id,key,rev){assertManagementMode(id);
    assertSession();
    const [revision,ledger,audits]=await Promise.all([getDocFromServer(revisionRef(id,key,rev)),getDocFromServer(dailyRef(id,key,rev)),getDocsFromServer(dailyAuditCollection(id,key,rev))]);
    assertSession();
    if(!revision.exists())throw new Error('Revisão indisponível.');
    return {publication:revision.data(),events:ledger.exists()?ledger.data().events:[],audit:audits.docs.map(d=>({id:d.id,...d.data()}))};
   },
-  async saveDaily(id,key,expectedRev,input){
+  async saveDaily(id,key,expectedRev,input){assertManagementMode(id);
    assertSession();const eventId='e_'+crypto.randomUUID();
    // O documento único por revisão serializa alterações simultâneas,
    // inclusive remanejamentos e reposições que envolvem duas datas.
@@ -1030,7 +1101,7 @@ window.getSaberiaHorariosSession=function(requester){
     return event;
    }).then(event=>{refreshNotificationsSoon();return event;});
   },
-  watchRequests(id,key,manager,onData,onError){
+  watchRequests(id,key,manager,onData,onError){if(manager)assertManagementMode(id);
    assertSession();if(horariosRequestUnsubscribe)horariosRequestUnsubscribe();
    let closed=false;
    const unsub=onSnapshot(requestQuery(id,key,manager,uid),{includeMetadataChanges:true},snap=>{
@@ -1062,6 +1133,7 @@ window.getSaberiaHorariosSession=function(requester){
   async decideRequest(id,key,requestId,decision,reason=''){
    assertSession();
    if(!['aprovada','recusada','retirada'].includes(decision))throw new Error('Decisão inválida.');
+   if(decision!=='retirada')assertManagementMode(id);
    const why=String(reason??'').trim();
    if(why.length>160||((decision==='recusada'||decision==='retirada')&&!why))throw new Error('Informe o motivo (até 160 caracteres).');
    const result=await runTransaction(db,async tx=>{
@@ -1097,9 +1169,9 @@ window.getSaberiaHorariosSession=function(requester){
    });
    refreshNotificationsSoon();return result;
   },
-  history(id,key){assertSession();return getDocsFromServer(collection(db,'institution_schedule_periods',id,'periods',key,'revisions'));},
-  schedule(id,key){assertSession();return key?getDocFromServer(draftsRef(id,key)):getDocFromServer(doc(db,'institution_schedules',id));},
-  scheduleFromServer(id,key){assertSession();return getDocFromServer(key?draftsRef(id,key):doc(db,'institution_schedules',id));},
+  history(id,key){assertManagementMode(id);assertSession();return getDocsFromServer(collection(db,'institution_schedule_periods',id,'periods',key,'revisions'));},
+  schedule(id,key){assertManagementMode(id);assertSession();return key?getDocFromServer(draftsRef(id,key)):getDocFromServer(doc(db,'institution_schedules',id));},
+  scheduleFromServer(id,key){assertManagementMode(id);assertSession();return getDocFromServer(key?draftsRef(id,key):doc(db,'institution_schedules',id));},
   watchPublication(id,key,onData,onError){
    assertSession();
    if(horariosPublicationUnsubscribe)horariosPublicationUnsubscribe();
@@ -1127,7 +1199,7 @@ window.getSaberiaHorariosSession=function(requester){
    horariosPublicationUnsubscribe=stop;
    return stop;
   },
-  async publishSchedule(id,key,expectedSource,expectedRevision,expectedStatus){
+  async publishSchedule(id,key,expectedSource,expectedRevision,expectedStatus){assertManagementMode(id);
    assertSession();const meta=periodRef(id,key),draftRef=draftsRef(id,key),revKey='r_'+crypto.randomUUID();
    return runTransaction(db,async tx=>{
     assertSession();const draft=await tx.get(draftRef),period=await tx.get(meta);
@@ -1151,7 +1223,7 @@ window.getSaberiaHorariosSession=function(requester){
     return rev;
    });
   },
-  async withdrawSchedule(id,key,expectedRevision){
+  async withdrawSchedule(id,key,expectedRevision){assertManagementMode(id);
    assertSession();const ref=periodRef(id,key);
    return runTransaction(db,async tx=>{
     assertSession();const snap=await tx.get(ref),p=snap.exists()?snap.data():null;
@@ -1166,12 +1238,12 @@ window.getSaberiaHorariosSession=function(requester){
    return setDoc(doc(db,'institution_schedule_access',institutionId+'_'+uid),
     {institutionId,userId:uid,membershipId,memberRole,status:'ativo',updatedAt:serverTimestamp()},{merge:true});
   },
-  async draftActivity(id,key){
+  async draftActivity(id,key){assertManagementMode(id);
    assertSession();if(!key)throw new Error('Selecione um período letivo.');
    const snap=await getDocsFromServer(query(collection(db,'institution_schedule_periods',id,'periods',key,'draft_activity'),orderBy('createdAt','desc'),limit(AUDIT_LIMIT)));
    assertSession();return snap;
   },
-  async saveSchedule(institutionId,payload,key,expectedVersion,kind){
+  async saveSchedule(institutionId,payload,key,expectedVersion,kind){assertManagementMode(institutionId);
    assertSession();
    if(!key)throw new Error('Selecione um período letivo antes de alterar a grade.');
    if(!Object.hasOwn(AUDIT_KINDS,kind))throw new Error('Tipo de alteração inválido.');
@@ -1394,14 +1466,15 @@ async function refreshNotifications(){
   for(const inst of choices){
    if(!valid())return;
    // Gestor: apenas solicitações de seu escopo; docente: apenas as próprias.
-   if(inst.manager||inst.memberRole==='professor'){
+   const managerView=inst.manager&&preferredInstitutionMode(inst.id)!=='professor';
+   if(managerView||inst.memberRole==='professor'){
     try{
-     const snap=await getDocsFromServer(requestQuery(inst.id,null,!!inst.manager,uid));
+     const snap=await getDocsFromServer(requestQuery(inst.id,null,!!managerView,uid));
      if(!valid())return;
      for(const d of snap.docs){
       const r={id:d.id,...d.data()};
-      if(r.institutionId!==inst.id||(!inst.manager&&r.requesterUid!==uid))continue;
-      const n=requestNotice(r,inst.manager?'gestor':'professor',inst.name);
+      if(r.institutionId!==inst.id||(!managerView&&r.requesterUid!==uid))continue;
+      const n=requestNotice(r,r.requesterUid===uid&&inst.memberRole==='professor'?'professor':managerView?'gestor':'professor',inst.name);
       if(n)items.push(n);
      }
     }catch(error){console.warn('Consulta de solicitações da instituição:',error);errors.push('Solicitações indisponíveis em '+inst.name+' ('+String(error?.code||'erro').slice(0,80)+').');}
@@ -1710,7 +1783,7 @@ function institutionCards(institutions,memberships,users){
    const authorized=scope?.institutionId===inst.id;
    const actions=status==='pendente'?`<button class="app-action" onclick="setInstitutionStatus(${jsValue(inst.id)},'aprovado')">${initial?"Aprovar instituição e gestor":"Aprovar"}</button><button class="app-action" style="background:#a83232" onclick="setInstitutionStatus(${jsValue(inst.id)},'bloqueado')">Recusar</button>`:status==='aprovado'?`<button class="app-action" style="background:#a83232" onclick="setInstitutionStatus(${jsValue(inst.id)},'bloqueado')">Bloquear</button>`:`<button class="app-action" onclick="setInstitutionStatus(${jsValue(inst.id)},'aprovado')">Reativar</button>`;
   const active=memberships.filter(m=>m.institutionId===inst.id&&m.status==='ativo');
-  const memberRows=active.length?active.map(m=>`<div class="inst-member-row"><span><strong>${escapeHtml(m.userName||'Usuário')}</strong><br><span style="color:#64748b">${escapeHtml(m.userEmail||'')} · ${escapeHtml(m.memberRole||'membro')}</span></span>${m.userId===inst.managerUserId?'<small style="color:#64748b">Gestor designado — substitua no campo acima.</small>' :`<button class="app-action" style="background:#a83232" onclick="deactivateInstitutionMembership(${jsValue(m.id)})">Encerrar vínculo</button>`}</div>`).join(''):'<p style="font-size:13px;color:#64748b">Nenhum usuário vinculado.</p>';
+  const memberRows=active.length?active.map(m=>`<div class="inst-member-row"><span><strong>${escapeHtml(m.userName||'Usuário')}</strong><br><span style="color:#64748b">${escapeHtml(m.userEmail||'')} · ${escapeHtml(institutionalRoleLabel(m,inst))}</span></span>${m.userId===inst.managerUserId?`<span><small style="color:#64748b">Gestor designado</small> <button class="app-action" onclick="adminSetManagerTeachingRole(${jsValue(inst.id)},${jsValue(m.userId)},${m.memberRole!=='professor'})">${m.memberRole==='professor'?'Desativar perfil docente':'Ativar perfil docente'}</button></span>` :`<button class="app-action" style="background:#a83232" onclick="deactivateInstitutionMembership(${jsValue(m.id)})">Encerrar vínculo</button>`}</div>`).join(''):'<p style="font-size:13px;color:#64748b">Nenhum usuário vinculado.</p>';
   const userOptions=users.map(u=>`<option value="${escapeHtml(u.uid)}">${escapeHtml(u.name||u.email||u.uid)} — ${escapeHtml(u.email||'')}</option>`).join('');
   const managerOptions=users.map(u=>`<option value="${escapeHtml(u.uid)}" ${inst.managerUserId===u.uid?'selected':''}>${escapeHtml(u.name||u.email||u.uid)} — ${escapeHtml(u.email||'')}</option>`).join('');
   const managerBox=status==='aprovado'?`<div class="inst-members" style="margin-bottom:10px"><strong style="color:#173d69">Gestor institucional</strong><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><select id="inst-manager-${escapeHtml(inst.id)}"><option value="">Selecione o gestor</option>${managerOptions}</select><button class="app-action" onclick="setInstitutionManager(${jsValue(inst.id)})">Salvar gestor</button></div><small style="color:#64748b">Escopo exclusivo: ${authorized?"confirmado":"não confirmado — sem acesso administrativo"}. O gestor não pode administrar outras instituições.</small></div>`:'';
@@ -1731,7 +1804,7 @@ async function appendManagerAssignment(batch,inst,user,{approve=false}={}){
  const memberId=inst.id+'_'+user.uid,memberRef=doc(db,'institution_memberships',memberId),member=await getDoc(memberRef);
  batch.update(doc(db,'institutions',inst.id),{...(approve?{status:'aprovado'}:{}),managerUserId:user.uid,managerName:user.name||'',managerEmail:user.email||'',updatedAt:serverTimestamp()});
  batch.set(scopeRef(user.uid),scopePayload(inst.id,user.uid));
- if(member.exists())batch.update(memberRef,{memberRole:'gestor',status:'ativo',updatedAt:serverTimestamp()});
+ if(member.exists())batch.update(memberRef,{memberRole:!approve&&member.data().status==='ativo'&&member.data().memberRole==='professor'?'professor':'gestor',status:'ativo',updatedAt:serverTimestamp()});
  else batch.set(memberRef,{institutionId:inst.id,institutionName:inst.name,userId:user.uid,userName:user.name||'',userEmail:user.email||'',memberRole:'gestor',status:'ativo',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
  if(inst.managerUserId&&inst.managerUserId!==user.uid){
   const oldScope=await getDoc(scopeRef(inst.managerUserId));
@@ -1775,18 +1848,19 @@ window.protectExistingManagers=async function(){
 };
 async function getManagedInstitution(){
  if(!approvedSession()||adminSession())throw new Error('Acesso restrito ao gestor institucional.');
- const uid=auth.currentUser.uid;const scope=await getDoc(scopeRef(uid));requireSession(uid);
+ const uid=auth.currentUser.uid;const scope=await getDocFromServer(scopeRef(uid));requireSession(uid);
  if(!scope.exists()||scope.data().managerUserId!==uid)throw new Error('Escopo institucional não confirmado. Solicite a ativação ao Administrador Geral.');
- const id=scope.data().institutionId,snap=await getDoc(doc(db,'institutions',id));requireSession(uid);
- if(!snap.exists()||snap.data().status!=='aprovado'||snap.data().managerUserId!==uid)throw new Error('Designação institucional inválida ou suspensa.');
+ const id=scope.data().institutionId,snap=await getDocFromServer(doc(db,'institutions',id));requireSession(uid);
+ if(!snap.exists()||snap.data().status!=='aprovado'||snap.data().managerUserId!==uid||snap.data().resetLock)throw new Error('Designação institucional inválida, em manutenção ou suspensa.');
  return {...snap.data(),id};
 }
 async function checkInstitutionManagerAccess(uid){
- try{const scope=await getDoc(scopeRef(uid));if(!sameSession(uid)||!approvedSession())return;const nav=document.getElementById('institution-manager-nav');if(nav)nav.style.display=scope.exists()?'block':'none';}
+ try{const scope=await getDoc(scopeRef(uid));if(!sameSession(uid)||!approvedSession())return;const nav=document.getElementById('institution-manager-nav');if(nav)nav.style.display=scope.exists()&&preferredInstitutionMode(scope.data().institutionId)!=='professor'?'block':'none';}
  catch(error){console.error('Falha ao verificar gestão institucional:',error);}
 }
 async function requireManagedContext(){
  const inst=await getManagedInstitution();
+ if(preferredInstitutionMode(inst.id)==='professor')throw Error('Alterne para Gestão institucional antes desta operação.');
  if(!managerInstitution||managerInstitution.id!==inst.id)throw new Error('O contexto institucional mudou. Abra novamente a gestão.');
  return inst;
 }
@@ -1803,12 +1877,18 @@ window.loadInstitutionManagerPanel=async function(){
  try{
   const uid=auth.currentUser.uid;managerInstitution=null;managerMembers=[];
   const inst=await getManagedInstitution();
+  if(preferredInstitutionMode(inst.id)==='professor'){toast('Alterne para Gestão institucional na barra superior.');showAppHome();return;}
   const memberSnap=await getDocs(query(collection(db,'institution_memberships'),where('institutionId','==',inst.id)));
   if(!sameSession(uid)||!approvedSession())return;
   const members=memberSnap.docs.map(d=>({...d.data(),id:d.id})).filter(m=>m.institutionId===inst.id).sort((a,b)=>String(a.userName||'').localeCompare(String(b.userName||''),'pt-BR'));
   managerInstitution=inst;managerMembers=members;
-  const rows=members.map(m=>`<div class="inst-member-row"><span><strong>${escapeHtml(m.userName||'Usuário')}</strong><br><span style="color:#64748b">${escapeHtml(m.userEmail||'')} · ${escapeHtml(m.memberRole||'membro')} · <b>${m.status==='ativo'?'Ativo':'Inativo'}</b></span></span>${m.status==='ativo'&&m.userId!==uid&&m.memberRole!=='gestor'?`<span style="display:flex;gap:6px;flex-wrap:wrap"><select id="mgr-role-${escapeHtml(m.id)}" style="padding:8px;border:1px solid #d7e0eb;border-radius:8px"><option value="professor" ${m.memberRole==='professor'?'selected':''}>Professor</option><option value="estudante" ${m.memberRole==='estudante'?'selected':''}>Estudante</option><option value="responsavel" ${m.memberRole==='responsavel'?'selected':''}>Responsável</option><option value="profissional" ${m.memberRole==='profissional'?'selected':''}>Profissional</option></select><button class="app-action" onclick="managerUpdateMember(${jsValue(m.id)})">Salvar perfil</button>${m.userId!==auth.currentUser.uid?`<button class="app-action" style="background:#a83232" onclick="managerEndMembership(${jsValue(m.id)})">Encerrar</button>`:''}</span>`:`<span style="color:#64748b;font-size:12px">${m.status==='ativo'?'Gestor — perfil protegido':'Histórico preservado'}</span>`}</div>`).join('')||'<p style="color:#64748b">Nenhum vínculo registrado.</p>';
-  view.innerHTML=`<div class="app-content-panel"><div class="kicker">Área restrita ao gestor designado</div><h2>${escapeHtml(inst.name)}</h2><p>${escapeHtml(inst.type||'Instituição')} · ${escapeHtml(inst.city||'')} / ${escapeHtml(inst.state||'')}</p><div class="admin-grid"><div class="admin-tile"><strong>${members.filter(m=>m.status==='ativo').length}</strong><span>Membros ativos</span></div><div class="admin-tile"><strong>${members.filter(m=>m.status==='inativo').length}</strong><span>Vínculos encerrados</span></div></div><h3 style="margin-top:22px">Dados da instituição</h3><form class="inst-form" onsubmit="updateManagedInstitution(event)"><div class="field"><label>Nome</label><input id="mgr-inst-name" maxlength="140" required value="${escapeHtml(inst.name||'')}"></div><div class="field"><label>Tipo</label><input id="mgr-inst-type" maxlength="100" required value="${escapeHtml(inst.type||'')}"></div><div class="field"><label>Município</label><input id="mgr-inst-city" maxlength="80" required value="${escapeHtml(inst.city||'')}"></div><div class="field"><label>UF</label><input id="mgr-inst-state" maxlength="2" required value="${escapeHtml(inst.state||'')}"></div><div class="field"><label>Responsável</label><input id="mgr-inst-contact" maxlength="100" value="${escapeHtml(inst.contactName||'')}"></div><div class="field"><label>E-mail</label><input id="mgr-inst-email" type="email" maxlength="160" value="${escapeHtml(inst.contactEmail||'')}"></div><div class="field"><label>Telefone</label><input id="mgr-inst-phone" maxlength="30" value="${escapeHtml(inst.phone||'')}"></div><div class="field full"><label>Descrição</label><textarea id="mgr-inst-description" rows="2" maxlength="500">${escapeHtml(inst.description||'')}</textarea></div><div class="field full"><button class="app-action" type="submit">Salvar dados institucionais</button></div></form><div id="mgr-academic-students" class="inv-batch"></div><h3 style="margin-top:22px">Convidar novo membro</h3><form class="inst-form" onsubmit="managerCreateInvitation(event)"><div class="field"><label for="mgr-invite-email">E-mail da pessoa</label><input id="mgr-invite-email" type="email" maxlength="160" required placeholder="pessoa@exemplo.com"></div><div class="field"><label for="mgr-invite-role">Perfil institucional</label><select id="mgr-invite-role" required><option value="professor">Professor</option><option value="estudante">Estudante</option><option value="responsavel">Responsável</option><option value="profissional">Profissional</option></select></div><div class="field full"><button class="app-action" type="submit">Criar convite</button></div></form><div id="mgr-invite-batch" class="inv-batch"></div><p style="font-size:12px;color:#64748b">O convite ficará disponível na conta SABERIA e será enviado por e-mail quando o serviço de envio estiver configurado no Firebase.</p><h3 style="margin-top:22px">Convites enviados</h3><div id="mgr-invitations" class="inst-members">Carregando convites...</div><h3 style="margin-top:22px">Membros e histórico de vínculos</h3><div class="inst-members">${rows}</div><div class="app-notice" style="margin-top:16px">Você pode administrar somente os vínculos desta instituição. A aprovação geral, o bloqueio institucional e a designação de gestores continuam sob responsabilidade do administrador geral.</div><button class="app-action" style="margin-top:12px" onclick="loadInstitutionManagerPanel()">↻ Atualizar</button></div>`;
+  if(preferredInstitutionMode(inst.id)==='professor'){toast('Alterne para Gestão institucional na barra superior.');showAppHome();return;}
+  const own=members.find(m=>m.userId===uid&&m.status==='ativo');
+  const dual=own?.memberRole==='professor';
+  const ownProfiles=own&&['gestor','professor'].includes(own.memberRole)?`<section class="inst-members" style="margin:16px 0"><h3 style="margin:0 0 8px;color:#173d69">Meus perfis nesta instituição</h3><p style="font-size:13px;color:#64748b">Gestão institucional ativa${dual?' · Atuação docente ativa':''}. O mesmo e-mail e conta são utilizados nos dois ambientes.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="app-action" onclick="setOwnTeachingRole(${!dual})">${dual?'Desativar atuação docente':'Ativar atuação como professor'}</button>${dual?`<button class="app-action" onclick="switchInstitutionMode(${jsValue(inst.id)},'professor')">Entrar como professor →</button>`:''}</div>${dual?'<p style="font-size:12px;color:#64748b;margin:8px 0 0">No Saberia Horários, associe sua conta ao cadastro docente em Vínculos acadêmicos. Depois, alterne o ambiente na barra superior.</p>':''}</section>`:'<div class="app-notice">O vínculo de gestão não está disponível para ativar a atuação docente. Solicite a conferência ao Administrador Geral.</div>';
+
+  const rows=members.map(m=>`<div class="inst-member-row"><span><strong>${escapeHtml(m.userName||'Usuário')}</strong><br><span style="color:#64748b">${escapeHtml(m.userEmail||'')} · ${escapeHtml(institutionalRoleLabel(m,inst))} · <b>${m.status==='ativo'?'Ativo':'Inativo'}</b></span></span>${m.status==='ativo'&&m.userId!==uid&&m.memberRole!=='gestor'?`<span style="display:flex;gap:6px;flex-wrap:wrap"><select id="mgr-role-${escapeHtml(m.id)}" style="padding:8px;border:1px solid #d7e0eb;border-radius:8px"><option value="professor" ${m.memberRole==='professor'?'selected':''}>Professor</option><option value="estudante" ${m.memberRole==='estudante'?'selected':''}>Estudante</option><option value="responsavel" ${m.memberRole==='responsavel'?'selected':''}>Responsável</option><option value="profissional" ${m.memberRole==='profissional'?'selected':''}>Profissional</option></select><button class="app-action" onclick="managerUpdateMember(${jsValue(m.id)})">Salvar perfil</button>${m.userId!==auth.currentUser.uid?`<button class="app-action" style="background:#a83232" onclick="managerEndMembership(${jsValue(m.id)})">Encerrar</button>`:''}</span>`:`<span style="color:#64748b;font-size:12px">${m.status==='ativo'?'Gestor — perfil protegido':'Histórico preservado'}</span>`}</div>`).join('')||'<p style="color:#64748b">Nenhum vínculo registrado.</p>';
+  view.innerHTML=`<div class="app-content-panel"><div class="kicker">Área restrita ao gestor designado</div><h2>${escapeHtml(inst.name)}</h2><p>${escapeHtml(inst.type||'Instituição')} · ${escapeHtml(inst.city||'')} / ${escapeHtml(inst.state||'')}</p><div class="admin-grid"><div class="admin-tile"><strong>${members.filter(m=>m.status==='ativo').length}</strong><span>Membros ativos</span></div><div class="admin-tile"><strong>${members.filter(m=>m.status==='inativo').length}</strong><span>Vínculos encerrados</span></div></div>${ownProfiles}<h3 style="margin-top:22px">Dados da instituição</h3><form class="inst-form" onsubmit="updateManagedInstitution(event)"><div class="field"><label>Nome</label><input id="mgr-inst-name" maxlength="140" required value="${escapeHtml(inst.name||'')}"></div><div class="field"><label>Tipo</label><input id="mgr-inst-type" maxlength="100" required value="${escapeHtml(inst.type||'')}"></div><div class="field"><label>Município</label><input id="mgr-inst-city" maxlength="80" required value="${escapeHtml(inst.city||'')}"></div><div class="field"><label>UF</label><input id="mgr-inst-state" maxlength="2" required value="${escapeHtml(inst.state||'')}"></div><div class="field"><label>Responsável</label><input id="mgr-inst-contact" maxlength="100" value="${escapeHtml(inst.contactName||'')}"></div><div class="field"><label>E-mail</label><input id="mgr-inst-email" type="email" maxlength="160" value="${escapeHtml(inst.contactEmail||'')}"></div><div class="field"><label>Telefone</label><input id="mgr-inst-phone" maxlength="30" value="${escapeHtml(inst.phone||'')}"></div><div class="field full"><label>Descrição</label><textarea id="mgr-inst-description" rows="2" maxlength="500">${escapeHtml(inst.description||'')}</textarea></div><div class="field full"><button class="app-action" type="submit">Salvar dados institucionais</button></div></form><div id="mgr-academic-students" class="inv-batch"></div><h3 style="margin-top:22px">Convidar novo membro</h3><form class="inst-form" onsubmit="managerCreateInvitation(event)"><div class="field"><label for="mgr-invite-email">E-mail da pessoa</label><input id="mgr-invite-email" type="email" maxlength="160" required placeholder="pessoa@exemplo.com"></div><div class="field"><label for="mgr-invite-role">Perfil institucional</label><select id="mgr-invite-role" required><option value="professor">Professor</option><option value="estudante">Estudante</option><option value="responsavel">Responsável</option><option value="profissional">Profissional</option></select></div><div class="field full"><button class="app-action" type="submit">Criar convite</button></div></form><div id="mgr-invite-batch" class="inv-batch"></div><p style="font-size:12px;color:#64748b">O convite ficará disponível na conta SABERIA e será enviado por e-mail quando o serviço de envio estiver configurado no Firebase.</p><h3 style="margin-top:22px">Convites enviados</h3><div id="mgr-invitations" class="inst-members">Carregando convites...</div><h3 style="margin-top:22px">Membros e histórico de vínculos</h3><div class="inst-members">${rows}</div><div class="app-notice" style="margin-top:16px">Você pode administrar somente os vínculos desta instituição. A aprovação geral, o bloqueio institucional e a designação de gestores continuam sob responsabilidade do administrador geral.</div><button class="app-action" style="margin-top:12px" onclick="loadInstitutionManagerPanel()">↻ Atualizar</button></div>`;
   setActiveNav(4);const batchRoot=document.getElementById("mgr-invite-batch");if(batchRoot)mountInvitationBatch({root:batchRoot,loadData:loadInvitationBatchData,sendInvite:sendInstitutionBatchInvitation,onComplete:loadManagerInvitations,toast});const studentRoot=document.getElementById("mgr-academic-students");if(studentRoot){const store=createAcademicStudentsStore({db,auth,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,runTransaction,serverTimestamp},requireManagedContext,requireSession,approvedSession});mountAcademicStudents({root:studentRoot,...store,toast});}await loadManagerInvitations();
  }catch(error){console.error('Erro na gestão institucional:',error);if(!approvedSession())return;managerInstitution=null;managerMembers=[];view.innerHTML=`<div class="app-notice"><strong>Não foi possível carregar a gestão.</strong><br>${escapeHtml(error.message||'Verifique as regras do Firestore.')}</div>`;}
 };
@@ -1902,7 +1982,7 @@ window.managerCreateInvitation=async function(event){
  event.preventDefault();let inst;try{inst=await requireManagedContext();}catch(error){toast(error.message);return;}
  const email=(document.getElementById('mgr-invite-email')?.value||'').trim().toLowerCase();const memberRole=document.getElementById('mgr-invite-role')?.value;
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['professor','estudante','responsavel','profissional'].includes(memberRole)){toast('Informe um e-mail válido e um perfil permitido.');return;}
- if(email===String(auth.currentUser.email||'').toLowerCase()){toast('Você já é gestor desta instituição.');return;}
+ if(email===String(auth.currentUser.email||'').toLowerCase()){if(memberRole==='professor'){await window.setOwnTeachingRole(true);return;}toast('Você já é gestor desta instituição. Utilize Meus perfis para ativar a atuação docente.');return;}
  try{
   const existing=await getDocs(query(collection(db,'institution_invitations'),where('institutionId','==',inst.id),where('email','==',email),where('status','==','pendente')));
   if(!existing.empty){toast('Já existe um convite pendente para esse e-mail.');return;}
@@ -2080,6 +2160,7 @@ window.addInstitutionMembership=async function(institutionId){
  const inst=(window.saberiaInstitutions||[]).find(x=>x.id===institutionId);const uid=document.getElementById(`inst-user-${institutionId}`)?.value;const memberRole=document.getElementById(`inst-member-role-${institutionId}`)?.value;
  const user=(window.saberiaApprovedUsers||[]).find(u=>u.uid===uid);if(!inst||inst.status!=='aprovado'||!user||!['professor','estudante','responsavel','profissional'].includes(memberRole)){toast('Selecione uma instituição aprovada, usuário e perfil permitido.');return;}
  if(inst.managerUserId===uid){toast('O gestor designado deve ser alterado no campo Gestor institucional.');return;}
+ if(inst.managerUserId===uid){if(memberRole!=='professor')return toast('O gestor designado somente pode adicionar atuação docente a este vínculo.');await window.adminSetManagerTeachingRole(institutionId,uid,true);return;}
  const id=`${institutionId}_${uid}`;try{const existing=(window.saberiaInstitutionMemberships||[]).find(m=>m.id===id);if(existing){await updateDoc(doc(db,'institution_memberships',id),{status:'ativo',memberRole,updatedAt:serverTimestamp()});}else{await setDoc(doc(db,'institution_memberships',id),{institutionId,institutionName:inst.name,userId:uid,userName:user.name||'',userEmail:user.email||'',memberRole,status:'ativo',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});}toast('Usuário vinculado à instituição.');await loadAdminInstitutions();}
  catch(error){console.error('Erro ao vincular usuário:',error);toast('Não foi possível criar o vínculo. Confira as regras do Firestore.');}
 };
