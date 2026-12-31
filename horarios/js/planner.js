@@ -283,8 +283,7 @@ export function singleDayIssues(s,lessons=s.lessons){
  }
  return messages;
 }
-// V23.1: nas turmas que têm ao menos um vínculo de uma aula, dias
-// contendo disciplina de três aulas devem obedecer a uma destas sequências.
+// V23.2: sequências prioritárias, não restrições de validade.
 export const TRIPLE_DAY_PATTERNS=Object.freeze([[3,2,1],[3,1,2],[1,2,3],[2,1,3],[3,3]].map(Object.freeze));
 function tripleRuleClasses(rows){
  const singles=new Set(rows.filter(r=>Number(r.workload)===1).map(r=>r.classId));
@@ -308,7 +307,7 @@ export function tripleDayIssues(s,lessons=s.lessons,rows=Array.isArray(s.curricu
   const valid=contiguous&&TRIPLE_DAY_PATTERNS.some(p=>p.length===lengths.length&&p.every((n,i)=>n===lengths[i]));
   if(!valid){
    const c=s.classes.find(x=>x.id===first.classId)?.name||"Turma",day=s.days[first.day]||"Dia inválido";
-   issues.push({id:null,message:c+" — "+day+": dia com disciplina de três aulas deve ter seis aulas consecutivas nas combinações 3+2+1, 3+1+2, 1+2+3, 2+1+3 ou 3+3. Encontrado: "+lengths.join("+")+"."});
+   issues.push({id:null,message:c+" — "+day+": preferência de composição do dia com bloco de três: combinações 3+2+1, 3+1+2, 1+2+3, 2+1+3 ou 3+3. Encontrado: "+lengths.join("+")+"."});
   }
  }
  return issues;
@@ -338,12 +337,18 @@ export function qualityStats(s,lessons){
  return {teacherGaps:countGaps(teachers),classGaps:countGaps(classes),teacherDays:teacherDays.size,
   classDaySpread:[...classDays.values()].reduce((n,v)=>n+v*v,0)};
 }
-function planStats(s,lessons,score=0){return {lessons,score,...blockStats(s,lessons),...qualityStats(s,lessons)};}
+function preferenceStats(s,lessons,rows=s.curriculum||[]){
+ const affected=tripleRuleClasses(rows),keys=new Set(rows.filter(r=>Number(r.workload)===3).map(r=>lessonKey(r.classId,r.subjectId,r.teacherId)));
+ const applicable=new Set(lessons.filter(l=>affected.has(l.classId)&&keys.has(lessonKey(l.classId,l.subjectId,l.teacherId))).map(l=>JSON.stringify([l.classId,l.day]))).size;
+ const deviationDays=tripleDayIssues(s,lessons,rows).length;
+ return {preferredDays:applicable-deviationDays,deviationDays,applicableDays:applicable};
+}
+function planStats(s,lessons,score=0){return {lessons,score,...blockStats(s,lessons),...preferenceStats(s,lessons),...qualityStats(s,lessons)};}
 // Comparação lexicográfica: NUNCA sacrifica cobertura ou blocos
 // preferenciais em troca de conveniência. Menos janelas e concentração
 // diária são critérios secundários; menos dias docentes/deslocamentos
 // desempata sem impor nenhuma nova restrição rígida.
-const qualityRank=p=>[-p.lessons.length,-p.preferredMatched,
+const qualityRank=p=>[-p.lessons.length,-p.preferredMatched,-p.preferredDays,p.deviationDays,
  p.teacherGaps+p.classGaps,p.classGaps,p.teacherGaps,p.classDaySpread,p.spaceChanges,p.teacherDays];
 function comparePlans(a,b){
  const x=qualityRank(a),y=qualityRank(b);
@@ -446,7 +451,28 @@ function capacityDiagnostics(demands,teachers,classes,subjects,limits,baseLoad,c
 // disciplina para aumentar a cobertura, mesmo que strictBlocks=false
 // seja passado por um consumidor antigo.
 const rngSeed=seed=>()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
-export async function generatePlan(s,{preserve=true,optimizeExisting=false,attempts=512,maxMs=45000,seed=0,seedLessons=null,onProgress=()=>{},cancelled=()=>false}={}){
+export async function generatePlan(s,options={}){
+ const start=performance.now(),maxMs=options.maxMs??45000;
+ // Primeiro tenta a preferência integral. A segunda fase nunca perde cobertura
+ // por causa da composição de dias; a melhor proposta serve de semente.
+ const affected=tripleRuleClasses(Array.isArray(s.curriculum)?s.curriculum:[]);
+ let preferred=null,firstAttempts=0;
+ if(affected.size&&maxMs>=300&&!options.cancelled?.()){
+  try{
+   preferred=await generatePlanInternal(s,{...options,enforcePatterns:true,maxMs:Math.min(50000,maxMs*.45),
+    onProgress:(a,b,c,stage)=>options.onProgress?.(a,b,c,stage==="done"?"search":stage)});
+   if(preferred===null)return null;
+   firstAttempts=preferred.attempts;
+   if(preferred.complete){preferred.diagnostics.elapsedMs=Math.round(performance.now()-start);return preferred;}
+  }catch(e){if(options.cancelled?.())return null;/* incompatibilidade de preferência: tentar sem a restrição extra */}
+ }
+ const candidates=[preferred?.lessons,options.seedLessons].filter(Array.isArray);
+ candidates.sort((a,b)=>comparePlans(planStats(s,a),planStats(s,b)));
+ const result=await generatePlanInternal(s,{...options,enforcePatterns:false,maxMs:Math.max(0,maxMs-(performance.now()-start)),seedLessons:candidates[0]??null});
+ if(result){result.attempts+=firstAttempts;result.diagnostics.elapsedMs=Math.round(performance.now()-start);}
+ return result;
+}
+async function generatePlanInternal(s,{preserve=true,optimizeExisting=false,attempts=512,maxMs=45000,seed=0,seedLessons=null,onProgress=()=>{},cancelled=()=>false,enforcePatterns=false}={}){
  if(!Array.isArray(s.curriculum))throw Error("Defina e confirme a distribuição de aulas por turma antes de gerar.");
  const rows=s.curriculum;
  if(!rows.length)throw Error("Cadastre ao menos uma distribuição de aulas.");
@@ -576,9 +602,9 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
     }
    }
    ruleDays.set(dkey(classId,day),{classId,day,templates,fixedTriple,allMask:templates.reduce((mask,t)=>mask|t.bit,0n)});
-   if(fixedTriple&&!templates.length)throw Error(c.name+" — "+s.days[day]+": as aulas preservadas não permitem nenhuma das combinações de seis aulas com bloco de três. Escolha Regerar toda a grade.");
+   if(enforcePatterns&&fixedTriple&&!templates.length)throw Error(c.name+" — "+s.days[day]+": as aulas preservadas não permitem nenhuma das combinações de seis aulas com bloco de três. Escolha Regerar toda a grade.");
   }
-  for(const d of group)if(d.workload===3){
+  for(const d of group)if(enforcePatterns&&d.workload===3){
    const beforeCount=d.options.length;
    d.options=d.options.filter(o=>o.patternMask);
    if(beforeCount&&!d.options.length){
@@ -591,7 +617,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
  // Estado incremental de cada dia. Uma turma sem a combinação ativada
  // conserva todos os comportamentos anteriores.
  function dayCandidate(state,d,o){
-  if(!patternClasses.has(d.classId))return true;
+  if(!enforcePatterns||!patternClasses.has(d.classId))return true;
   const rule=ruleDays.get(dkey(d.classId,o.day)),prior=state.get(dkey(d.classId,o.day));
   const active=rule.fixedTriple||prior?.triple||d.workload===3;
   if(!active)return true;
@@ -605,7 +631,15 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
   state.set(k,{rule,mask:(prior?.mask??rule.allMask)&(o.patternMask??0n),sum:(prior?.sum||0)+d.workload,triple:!!(rule.fixedTriple||prior?.triple||d.workload===3),items:[...(prior?.items||[]),item]});
   return ()=>{if(prior)state.set(k,prior);else state.delete(k);};
  }
- const dayComplete=state=>[...state.values()].every(v=>!v.triple||v.sum===6&&v.mask!==0n);
+ const dayComplete=state=>!enforcePatterns||[...state.values()].every(v=>!v.triple||v.sum===6&&v.mask!==0n);
+ function preferenceCost(state,d,o){
+  if(enforcePatterns||!patternClasses.has(d.classId))return 0;
+  const k=dkey(d.classId,o.day),rule=ruleDays.get(k),prior=state.get(k);
+  const active=rule.fixedTriple||prior?.triple||d.workload===3;
+  const mask=(prior?.mask??rule.allMask)&(o.patternMask??0n),n=(prior?.sum||0)+d.workload;
+  if(!active)return mask?-.1:0;
+  return mask&&n<=6?(n===6?-4:-1.25):3;
+ }
  function inspectSelection(selection){
   const days=new Map(),bad=new Set();
   for(const {d,o} of selection){
@@ -628,10 +662,39 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
  }
  const total=demands.reduce((n,d)=>n+d.workload,0),mandatoryCount=demands.filter(d=>d.mandatory).length;
  const diagnostics=capacityDiagnostics(demands,teachers,classes,s.subjects,limits,baseLoad,bits.length);
+ // Capacidade comprovável de espaços exclusivos. Agrupa os vínculos por
+ // sala e compara a demanda com os períodos distintos disponíveis.
+ // Não pressupõe que uma sala possa ser substituída sem autorização.
+ const roomGroups=new Map(),roomOverloads=[];
+ for(const d of demands){
+  const rule=spaceRule(s,classes.get(d.classId),d);
+  if(rule.mode!=="specific"||!d.need)continue;
+  if(!roomGroups.has(rule.spaceId))roomGroups.set(rule.spaceId,[]);
+  roomGroups.get(rule.spaceId).push(d);
+ }
+ for(const [roomId,group] of roomGroups){
+  const room=spacesOf(s).find(x=>x.id===roomId);
+  if(!room)continue;
+  const partitions=[["",group],...SHIFT_LABELS.map(shift=>[shift,group.filter(d=>shiftName(classes.get(d.classId)?.shift)===shift)])];
+  for(const [shift,subset] of partitions){
+   if(!subset.length)continue;
+   const need=subset.reduce((n,d)=>n+d.need,0);
+   // Domínios sem a preferência de composição, mas com disponibilidade
+   // da sala, professor e turma. A capacidade abaixo é um limite superior.
+   const periods=cells.filter(p=>(!shift||slotShift(s.slots[p.slot])===shift)&&available(room,p.day,p.slot,s)&&!baseRoom.get(p.k)?.has(roomId));
+   if(need>periods.length){
+    const deficit=need-periods.length;
+    roomOverloads.push({subset,deficit,shift});
+    diagnostics.minimumMissing=Math.max(diagnostics.minimumMissing,deficit);
+    const affectedNames=[...new Set(subset.map(d=>classes.get(d.classId)?.name||"Turma"))].join(", ");
+    diagnostics.issues.push({code:"room-capacity",deficit,message:room.name+(shift?" — "+shift:" — semana")+": "+need+" aulas exigem este espaço específico, mas há apenas "+periods.length+" períodos livres. Excesso de "+deficit+" aula(s). Turmas: "+affectedNames+". Revise os espaços vinculados à distribuição curricular."});
+   }
+  }
+ }
  for(const d of patternFailures){
   diagnostics.issues.unshift({code:"triple-day-pattern",message:(classes.get(d.classId)?.name||"Turma")+" — "+(s.subjects.find(x=>x.id===d.subjectId)?.name||"Disciplina")+": nenhuma combinação autorizada de seis aulas pode incluir este bloco de três.",deficit:d.need});
  }
- for(const classId of patternClasses){
+ for(const classId of enforcePatterns?patternClasses:[]){
   const group=groupsByClass.get(classId)||[],triples=group.filter(d=>d.workload===3).length,hasPair=group.some(d=>d.workload===2);
   if(triples%2===1&&!hasPair){
    diagnostics.issues.unshift({code:"triple-day-parity",message:(classes.get(classId)?.name||"Turma")+": há "+triples+" disciplinas de três aulas e nenhuma de duas. Com as combinações permitidas, um número ímpar de blocos de três exige pelo menos um bloco de duas e um de uma.",deficit:3});
@@ -693,7 +756,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
  }
  // Em otimização, nunca perde aulas de vínculos já existentes. Uma
  // grade antiga fragmentada só serve de referência, nunca de resultado.
- if(optimizeExisting&&!blockStats(s,original,rows).mismatches.size&&!hardIssues(s,original,rows,{requireCurriculum:true}).length&&!tripleDayIssues(s,original,rows).length){
+ if(optimizeExisting&&!blockStats(s,original,rows).mismatches.size&&!hardIssues(s,original,rows,{requireCurriculum:true}).length&&(!enforcePatterns||!tripleDayIssues(s,original,rows).length)){
   best=original;bestCount=original.length;bestStats=planStats(s,original);
  }else if(!mandatoryCount){
   best=fixed;bestCount=fixed.length;bestStats=planStats(s,fixed);
@@ -709,12 +772,12 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
    return o?[{d,o}]:[];
   });
  }
- if(Array.isArray(seedLessons)&&!hardIssues(s,seedLessons,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,seedLessons).length&&!tripleDayIssues(s,seedLessons,rows).length&&!blockStats(s,seedLessons,rows).mismatches.size){
+ if(Array.isArray(seedLessons)&&!hardIssues(s,seedLessons,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,seedLessons).length&&(!enforcePatterns||!tripleDayIssues(s,seedLessons,rows).length)&&!blockStats(s,seedLessons,rows).mismatches.size){
   const prior=selectionFrom(seedLessons);
   if(prior.filter(x=>x.d.mandatory).length===mandatoryCount){
    try{
     const candidate=materialize(prior);
-    if(candidate.length>bestCount&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length&&!tripleDayIssues(s,candidate,rows).length){
+    if(candidate.length>bestCount&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length&&(!enforcePatterns||!tripleDayIssues(s,candidate,rows).length)){
      best=candidate;bestCount=candidate.length;bestSelection=prior;bestStats=planStats(s,best);
     }
    }catch{/* A semente é apenas uma sugestão; não substitui validação. */}
@@ -760,7 +823,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
    for(const [k] of tasksByCell){const n=matchRooms(k,null,true);if(n){roomDeficits.set(k,n);cost+=n;}}
    for(const arr of countsT.values())for(const n of arr)if(n>1)cost+=n*(n-1)/2;
    for(const arr of countsC.values())for(const n of arr)if(n>1)cost+=n*(n-1)/2;
-   const invalid=inspectSelection([...chosen].map(([d,o])=>({d,o}))).bad;
+   const invalid=enforcePatterns?inspectSelection([...chosen].map(([d,o])=>({d,o}))).bad:new Set();
    cost+=invalid.size*4;
    for(const [d,o] of chosen)if(o.newCells.some(q=>ct(d)[q.k]>1||cc(d)[q.k]>1)||o.roomCells.some(q=>roomDeficits.has(q.k))||invalid.has(dkey(d.classId,o.day)))bad.push(d);
    return {cost,bad};
@@ -782,7 +845,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
      if(mask&o.newMask){ok=false;break;}
      mask|=o.newMask;score+=scored.get(d).find(v=>v.o===o).cost;
     }
-    if(ok&&inspectSelection(previous).valid){result=previous;min=score;}
+    if(ok&&(!enforcePatterns||inspectSelection(previous).valid)){result=previous;min=score;}
    }
    const selected=[],localDays=new Map();
    function dfs(rest,mask,cost){
@@ -797,7 +860,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
      if(metric<rank){choice=d;opts=domain;rank=metric;}
     }
     if(lower>=min)return;
-    const opened=[...localDays.values()].filter(v=>v.triple&&v.sum<6);
+    const opened=enforcePatterns?[...localDays.values()].filter(v=>v.triple&&v.sum<6):[];
     if(opened.length){
      const domainMap=new Map([...available].map(([d,opts])=>[d,new Set(opts.map(v=>v.o))]));
      let bundles=null;
@@ -850,7 +913,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
      // A carga docente total já passou pelo teste de capacidade.
      // O emparelhamento de salas é confirmado novamente na materialização.
      const candidate=materialize(selection);
-     if(candidate.length===total&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,candidate).length&&!tripleDayIssues(s,candidate,rows).length){
+     if(candidate.length===total&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,candidate).length&&(!enforcePatterns||!tripleDayIssues(s,candidate,rows).length)){
       best=candidate;bestCount=total;bestSelection=selection;bestStats=planStats(s,candidate);
       onProgress(total,total,usedAttempts,"repair");return true;
      }
@@ -895,6 +958,100 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
    return false;
   }finally{tasksByCell.clear();}
  }
+ // Preenchimento em mosaico: se a carga de uma turma ocupa todos os
+ // períodos, preenche a primeira célula livre com um bloco inteiro.
+ // Isso reduz drasticamente as lacunas isoladas em grades 30/30.
+ // Não fixa o arranjo de outras turmas: cada reinício muda a ordem.
+ async function tiledPacking(budget){
+  if(budget<30||optimizeExisting||demands.some(d=>d.mandatory&&!d.options.length))return;
+  if(diagnostics.issues.some(x=>x.code!=="room-capacity"))return;
+  const until=Math.min(deadline,now()+budget);
+  // Quando uma sala tem déficit comprovado, procura uma proposta parcial
+  // de cobertura máxima sem retirar nem alterar vínculos dos dados.
+  const omitted=new Set();
+  for(const overload of [...roomOverloads].sort((a,b)=>Number(!a.shift)-Number(!b.shift))){
+   let deficit=overload.deficit-overload.subset.filter(d=>omitted.has(d)).reduce((n,d)=>n+d.need,0);
+   const contribution=new Map();
+   for(const d of overload.subset)contribution.set(d.classId,(contribution.get(d.classId)||0)+d.need);
+   const pool=overload.subset.filter(d=>!d.mandatory&&!omitted.has(d));
+   while(deficit>0&&pool.length){
+    pool.sort((a,b)=>Math.abs(a.need-deficit)-Math.abs(b.need-deficit)||contribution.get(a.classId)-contribution.get(b.classId)||a.options.length-b.options.length);
+    const d=pool.shift();omitted.add(d);deficit-=d.need;
+   }
+   if(deficit>0)return;
+  }
+  const grouped=[...groupsByClass.values()].map(g=>g.filter(d=>!omitted.has(d))).filter(g=>g.length);
+  if(grouped.some(g=>g.some(d=>!d.options.length)))return;
+  const target=total-[...omitted].reduce((n,d)=>n+d.need,0);
+  if(target<bestCount)return;
+  const tries=Math.min(80,Math.max(1,attempts));
+  for(let round=0;round<tries&&now()<until&&!cancelled();round++){
+   const random=rngSeed(((round+1)*758621+Number(seed||0)+total)>>>0);
+   const tBusy=new Map(baseTeacher),cBusy=new Map(baseClass),tLoad=new Map(baseLoad),days=new Map(),selected=[];
+   tasksByCell.clear();
+   const order=grouped.map(g=>({g,rank:g.reduce((n,d)=>n+1/Math.max(1,d.options.length),0)+(round?random()*2:0)})).sort((a,b)=>b.rank-a.rank);
+   const alive=()=>!cancelled()&&now()<until;
+   const fits=(d,o)=>dayCandidate(days,d,o)&&!(o.newMask&(tBusy.get(d.teacherId)||0n))&&!(o.newMask&(cBusy.get(d.classId)||0n))&&(tLoad.get(d.teacherId)||0)+d.need<=limits.get(d.teacherId)&&o.roomCells.every(q=>matchRooms(q.k,q)!==null);
+   function take(d,o){
+    const t=tBusy.get(d.teacherId)||0n,c=cBusy.get(d.classId)||0n,n=tLoad.get(d.teacherId)||0;
+    addMask(tBusy,d.teacherId,o.newMask);addMask(cBusy,d.classId,o.newMask);tLoad.set(d.teacherId,n+d.need);
+    for(const q of o.roomCells){if(!tasksByCell.has(q.k))tasksByCell.set(q.k,[]);tasksByCell.get(q.k).push(q);}
+    const undoDay=dayPlace(days,d,o);selected.push({d,o});
+    return ()=>{selected.pop();undoDay();tBusy.set(d.teacherId,t);cBusy.set(d.classId,c);tLoad.set(d.teacherId,n);for(const q of o.roomCells){const a=tasksByCell.get(q.k);a.pop();if(!a.length)tasksByCell.delete(q.k);}};
+   }
+   let ok=true;
+   for(const {g} of order){
+    const cid=g[0].classId,c=classes.get(cid);
+    const free=cells.filter(q=>(!String(c.shift||"").trim()||shiftName(c.shift)===slotShift(s.slots[q.slot]))&&!((baseClass.get(cid)||0n)&bits[q.k]));
+    const exact=g.reduce((n,d)=>n+d.need,0)===free.length;
+    let nodes=0;
+    function dfs(rest){
+     if(!alive()||++nodes>3500)return false;
+     if(!rest.length)return dayComplete(days);
+     // Vínculos de zero aulas novas (já preservados) devem ser registrados
+     // também, para que a validação de preferências veja o bloco original.
+     const zero=rest.find(d=>d.need===0);
+     if(zero){for(const o of zero.options.filter(o=>fits(zero,o))){const undo=take(zero,o);if(dfs(rest.filter(d=>d!==zero)))return true;undo();}return false;}
+     const domains=rest.map(d=>({d,os:d.options.filter(o=>fits(d,o))}));
+     if(domains.some(x=>!x.os.length))return false;
+     let choices=[];
+     if(exact){
+      const first=free.find(q=>!((cBusy.get(cid)||0n)&bits[q.k]));
+      if(!first)return false;
+      choices=domains.flatMap(({d,os})=>os.filter(o=>o.newMask&bits[first.k]).map(o=>({d,o,rank:o.pressure*.2+preferenceCost(days,d,o)+(round?random()*2:random()*.8)+.025*os.length})));
+     }else{
+      domains.sort((a,b)=>a.os.length-b.os.length||b.d.need-a.d.need);
+      const {d,os}=domains[0];
+      choices=os.map(o=>({d,o,rank:o.pressure*.2+preferenceCost(days,d,o)+random()*1.3+o.slot*.02}));
+     }
+     choices.sort((a,b)=>a.rank-b.rank);
+     for(const {d,o} of choices){
+      const undo=take(d,o);
+      if(dfs(rest.filter(x=>x!==d)))return true;
+      undo();if(!alive()||nodes>3500)break;
+     }
+     return false;
+    }
+    if(!dfs(g)){ok=false;break;}
+    if(now()-lastYield>20){await new Promise(r=>setTimeout(r,0));lastYield=now();}
+   }
+   usedAttempts++;
+   if(ok&&dayComplete(days)){
+    const candidate=materialize(selected);
+    if(candidate.length===target&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,candidate).length&&(!enforcePatterns||!tripleDayIssues(s,candidate,rows).length)){
+     const stats=planStats(s,candidate);
+     if(candidate.length>bestCount||candidate.length===bestCount&&(!bestStats||comparePlans(stats,bestStats)<0)){
+      best=candidate;bestStats=stats;bestCount=candidate.length;bestSelection=selected.slice();
+      onProgress(bestCount,total,usedAttempts,"repair");
+     }
+     if(bestCount>=searchCeiling){tasksByCell.clear();return;}
+    }
+   }
+   tasksByCell.clear();
+   await new Promise(r=>setTimeout(r,0));
+  }
+ }
+ if(!optimizeExisting&&bestCount<searchCeiling)await tiledPacking(Math.min(6000,Math.max(0,maxMs*.35)));
  for(let attempt=0;attempt<Math.max(1,attempts)&&!cancelled()&&now()<deadline;attempt++){
   if(bestCount>=searchCeiling&&!optimizeExisting)break;
   // Alterna busca exata limitada com busca por conflitos em grades densas.
@@ -957,7 +1114,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
     if(weight<rank){choice=d;options=feasible;rank=weight;}
    }
    if(!choice||bound<bestCount||(!optimizeExisting&&bound===bestCount))return;
-   const opened=[...dayStates.values()].filter(v=>v.triple&&v.sum<6);
+   const opened=enforcePatterns?[...dayStates.values()].filter(v=>v.triple&&v.sum<6):[];
    if(opened.length){
     const domainMap=new Map([...domains].map(([d,opts])=>[d,new Set(opts)]));
     let bundles=null;
@@ -992,7 +1149,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
     }
     return lost;
    }
-   const ordered=options.map(o=>({o,score:baseline?o.pressure/(Math.max(1,choice.need))+(attempt?random()*(attempt%3===0?6:2):o.day*.001+o.slot*.0001):impact(o)*(attempt%4===0?1.5:.75)+o.pressure/(Math.max(1,choice.need))*.35+(attempt?random()*(attempt%3===0?4:1.25):o.day*.001+o.slot*.0001)})).sort((a,b)=>a.score-b.score);
+   const ordered=options.map(o=>({o,score:preferenceCost(dayStates,choice,o)+(baseline?o.pressure/(Math.max(1,choice.need))+(attempt?random()*(attempt%3===0?6:2):o.day*.001+o.slot*.0001):impact(o)*(attempt%4===0?1.5:.75)+o.pressure/(Math.max(1,choice.need))*.35+(attempt?random()*(attempt%3===0?4:1.25):o.day*.001+o.slot*.0001))})).sort((a,b)=>a.score-b.score);
    for(const {o} of ordered){
     if(!alive())return;
     const undo=place(choice,o);
@@ -1058,33 +1215,103 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
  if(cancelled())return null;
  if(best===null&&bestSelection)best=materialize(bestSelection);
  if(!best)throw Error("Não foi encontrado um arranjo que preserve as aulas existentes em blocos completos. Escolha Regerar toda a grade para tentar outra distribuição.");
+ // Varredura de encaixe direto: nenhum bloco inteiro que couber nos
+ // horários restantes pode ficar faltando apenas por encerramento da busca.
+ let directAdded=0;
+ if(!enforcePatterns&&best.length<total){
+  const selection=selectionFrom(best),present=new Set(selection.map(x=>x.d.i));
+  const tBusy=new Map(baseTeacher),cBusy=new Map(baseClass),tLoad=new Map(baseLoad),days=new Map();
+  tasksByCell.clear();
+  function placeDirect(d,o){
+   addMask(tBusy,d.teacherId,o.newMask);addMask(cBusy,d.classId,o.newMask);
+   tLoad.set(d.teacherId,(tLoad.get(d.teacherId)||0)+d.need);
+   for(const q of o.roomCells){if(!tasksByCell.has(q.k))tasksByCell.set(q.k,[]);tasksByCell.get(q.k).push(q);}
+   dayPlace(days,d,o);
+  }
+  for(const {d,o} of selection)placeDirect(d,o);
+  if(fixed.length+selection.reduce((n,x)=>n+x.d.need,0)===best.length){
+   for(;;){
+    if(cancelled())return null;
+    let chosen=null,options=[];
+    for(const d of demands){
+     if(present.has(d.i)||d.need<=0)continue;
+     const feasible=d.options.filter(o=>!(o.newMask&(tBusy.get(d.teacherId)||0n))&&!(o.newMask&(cBusy.get(d.classId)||0n))&&(tLoad.get(d.teacherId)||0)+d.need<=limits.get(d.teacherId)&&o.roomCells.every(q=>matchRooms(q.k,q)!==null));
+     if(feasible.length&&(!chosen||feasible.length<options.length||feasible.length===options.length&&d.need>chosen.need)){chosen=d;options=feasible;}
+     if(now()-lastYield>20){await new Promise(r=>setTimeout(r,0));lastYield=now();if(cancelled())return null;}
+    }
+    if(!chosen)break;
+    options.sort((a,b)=>preferenceCost(days,chosen,a)-preferenceCost(days,chosen,b)||a.pressure-b.pressure);
+    const o=options[0];placeDirect(chosen,o);selection.push({d:chosen,o});present.add(chosen.i);directAdded+=chosen.need;
+   }
+   if(directAdded)best=preserveExistingIds(best,materialize(selection));
+  }
+  tasksByCell.clear();
+ }
  if(optimizeExisting)best=preserveExistingIds(s.lessons,best);
- const errors=[...hardIssues(s,best,rows,{requireCurriculum:true}),...singleDayIssues(s,best),...tripleDayIssues(s,best,rows)];
+ const errors=[...hardIssues(s,best,rows,{requireCurriculum:true}),...singleDayIssues(s,best),...(enforcePatterns?tripleDayIssues(s,best,rows):[])];
  if(errors.length)throw Error("A proposta não passou na verificação de segurança acadêmica: "+errors[0].message);
  const stats=planStats(s,best),actual=demandCounts(best),teacherCounts=new Map();
  for(const l of best)teacherCounts.set(l.teacherId,(teacherCounts.get(l.teacherId)||0)+1);
+ // Auditoria por etapas da grade realmente exibida, não do domínio
+ // inicial. Conta inícios de blocos, não períodos isolados.
+ const finalClass=new Map(),finalTeacher=new Map(),finalRooms=new Map();
+ for(const l of best){addMask(finalClass,l.classId,bits[cellKey(l)]);addMask(finalTeacher,l.teacherId,bits[cellKey(l)]);if(l.spaceId){const k=cellKey(l);if(!finalRooms.has(k))finalRooms.set(k,new Map());finalRooms.get(k).set(l.spaceId,l);}}
  const pending=demands.map(d=>{
   const placed=actual.get(d.key)||0,missing=d.workload-placed;
+  if(missing<=0)return null;
+  const c=classes.get(d.classId),t=teachers.get(d.teacherId);
+  const audit={classFree:0,teacherAvailable:0,teacherFree:0,roomFree:0,directFeasible:0,teacherLoad:teacherCounts.get(d.teacherId)||0,teacherLimit:Number.isFinite(limits.get(d.teacherId))?limits.get(d.teacherId):null};
+  const blockedRooms=new Set(),blockerClasses=new Set();
+  for(const start of cells){
+   const group=[];let k=start.k;
+   for(let n=0;n<d.workload&&k>=0;n++,k=nextKey(k))group.push({day:Math.floor(k/N),slot:k%N,k});
+   if(group.length!==d.workload||group.some(q=>String(c.shift||"").trim()&&shiftName(c.shift)!==slotShift(s.slots[q.slot])||(finalClass.get(d.classId)||0n)&bits[q.k]))continue;
+   audit.classFree++;
+   if(!group.every(q=>eligible(c,t,q.day,q.slot,s)))continue;
+   audit.teacherAvailable++;
+   if(group.some(q=>(finalTeacher.get(d.teacherId)||0n)&bits[q.k]))continue;
+   audit.teacherFree++;
+   let roomsOK=true;
+   for(const q of group){
+    const choices=spaceChoices(s,c,d,q.day,q.slot);
+    if(!choices.some(id=>id===null||!finalRooms.get(q.k)?.has(id))){
+     roomsOK=false;
+     for(const id of choices){blockedRooms.add(id);const hit=finalRooms.get(q.k)?.get(id);if(hit)blockerClasses.add(hit.classId);}
+    }
+   }
+   if(!roomsOK)continue;
+   audit.roomFree++;
+   if(audit.teacherLoad+missing<=limits.get(d.teacherId))audit.directFeasible++;
+  }
   let reason="Não foi encontrado um bloco inteiro disponível no mesmo dia. Horários disputados pela turma, professor ou espaço; revise a disponibilidade.";
   if(d.classMax<d.workload)reason="Carga de "+d.workload+" aula(s) não cabe em um dia da turma: maior sequência de "+d.classMax+" aula(s).";
   else if(teacherLimit(teachers.get(d.teacherId))<d.workload||(teacherCounts.get(d.teacherId)||0)+missing>limits.get(d.teacherId))reason="Limite de carga semanal do professor insuficiente para o bloco inteiro.";
   else if(d.teacherMax<d.workload)reason="Disponibilidade docente: maior sequência compatível em um dia é de "+d.teacherMax+" aula(s).";
   else if(d.roomMax<d.workload)reason="Espaços disponíveis não comportam o bloco inteiro no mesmo dia.";
   else if(d.patternNoOption)reason="Não há combinação autorizada de seis aulas que inclua este bloco de três.";
-  else if(!d.options.length)reason="Nenhum bloco inteiro disponível com as aulas preservadas e as demais restrições.";
-  else if(d.workload===3&&patternClasses.has(d.classId))reason="Não foi encontrado um dia com a combinação completa 3+2+1, 3+1+2, 1+2+3, 2+1+3 ou 3+3 sem conflitos.";
-  return {classId:d.classId,subjectId:d.subjectId,teacherId:d.teacherId,workload:d.workload,placed,missing,reason,positions:d.options.length};
- }).filter(d=>d.missing>0);
+  else if(audit.classFree===0)reason="Não existe bloco de "+d.workload+" períodos letivos consecutivos livres na turma.";
+  else if(audit.teacherAvailable===0)reason="Há bloco livre na turma, mas a disponibilidade cadastrada do professor não cobre todo o bloco.";
+  else if(audit.teacherFree===0)reason="Há bloco livre na turma, mas o professor tem outra aula nesses horários.";
+  else if(audit.roomFree===0){
+   const names=[...blockedRooms].map(id=>spacesOf(s).find(x=>x.id===id)?.name).filter(Boolean);
+   const others=[...blockerClasses].map(id=>classes.get(id)?.name).filter(Boolean);
+   reason="Turma e professor livres, mas "+(names.length?"o espaço "+names.join(", ")+" está ocupado"+(others.length?" por "+others.join(", "):""):"não há espaço compatível disponível")+" no bloco inteiro.";
+  }else if(!d.options.length)reason="Nenhum bloco inteiro disponível com as aulas preservadas e as demais restrições.";
+  else if(audit.directFeasible>0)reason=enforcePatterns?"Encaixe direto possível, adiado na fase de preferências.":"Há espaço aparentemente livre; verifique conflitos simultâneos e a regra de espaço.";
+
+  if(roomOverloads.some(x=>x.subset.includes(d))&&audit.roomFree===0){const rule=spaceRule(s,c,d),room=spacesOf(s).find(x=>x.id===rule.spaceId);if(room)reason+=" A demanda pelo espaço "+room.name+" também excede sua capacidade (veja o diagnóstico).";}
+  return {classId:d.classId,subjectId:d.subjectId,teacherId:d.teacherId,workload:d.workload,placed,missing,reason,positions:d.options.length,audit};
+ }).filter(Boolean);
  const runs=currentRunLengths(s,best);
  const blockViolations=demands.filter(d=>stats.mismatches.has(d.key)).map(d=>({classId:d.classId,subjectId:d.subjectId,teacherId:d.teacherId,workload:d.workload,expected:[d.workload],found:(runs.get(d.key)||[]).slice(),unmatched:stats.mismatches.get(d.key)}));
  const existingById=new Map(s.lessons.map(l=>[l.id,l]));
  const retained=optimizeExisting?best.filter(l=>{const old=existingById.get(l.id);return old&&old.day===l.day&&old.slot===l.slot&&(old.spaceId||"")===(l.spaceId||"");}).length:fixed.length;
  const metrics=p=>({allocated:p.lessons.length,preferredMatched:p.preferredMatched,singleLessons:p.singleLessons,teacherGaps:p.teacherGaps,classGaps:p.classGaps,teacherDays:p.teacherDays,classDaySpread:p.classDaySpread,spaceChanges:p.spaceChanges});
- const noImprovement=optimizeExisting&&comparePlans(stats,before)>=0&&!before.mismatches.size&&!tripleDayIssues(s,s.lessons,rows).length&&!hardIssues(s,s.lessons,rows,{requireCurriculum:true}).length;
+ const noImprovement=optimizeExisting&&comparePlans(stats,before)>=0&&!before.mismatches.size&&(!enforcePatterns||!tripleDayIssues(s,s.lessons,rows).length)&&!hardIssues(s,s.lessons,rows,{requireCurriculum:true}).length;
  onProgress(best.length,total,usedAttempts,"done");
  return {lessons:best,total,allocated:best.length,withSpace:best.filter(l=>l.spaceId).length,spaceChanges:stats.spaceChanges,pending,retained,attempts:usedAttempts,complete:best.length===total,
   pairs:stats.pairs,triples:stats.triples,quadruples:stats.quadruples,pairedLessons:stats.pairedLessons,tripledLessons:stats.tripledLessons,quadrupledLessons:stats.quadrupledLessons,singleLessons:stats.singleLessons,longRuns:stats.longRuns,longLessons:stats.longLessons,preferredMatched:stats.preferredMatched,
-  diagnostics:{...diagnostics,status:best.length===total?"complete":diagnostics.issues.length?"incompatible":"not-found",elapsedMs:Math.round(now()-start),repairMoves,repairRuns},quality:{before:metrics(before),after:metrics(stats)},optimization:{examined,repaired:0,improvements:0},noImprovement,strictBlocks:true,strictBlocked:blockViolations.length>0,blockViolations,intervalViolations:[],intervalBlocked:false};
+  diagnostics:{...diagnostics,status:best.length===total?"complete":diagnostics.issues.length?"incompatible":"not-found",elapsedMs:Math.round(now()-start),repairMoves,repairRuns,directAdded,...preferenceStats(s,best,rows)},quality:{before:metrics(before),after:metrics(stats)},optimization:{examined,repaired:0,improvements:0},noImprovement,strictBlocks:true,strictBlocked:blockViolations.length>0,blockViolations,intervalViolations:[],intervalBlocked:false};
 }
 
 // Dados mínimos para reproduzir a geração fora da instituição. Somente
@@ -1108,7 +1335,7 @@ export function anonymizedPlanningDiagnostic(s,proposal=null,mode="replace"){
   ...(r.spaceId?{spaceId:reference(rs,r.spaceId)}:{})});
  const lesson=(l,i)=>({id:"A"+(i+1),classId:reference(cs,l.classId),subjectId:reference(ss,l.subjectId),teacherId:reference(ts,l.teacherId),day:num(l.day),slot:num(l.slot),...(l.spaceId?{spaceId:reference(rs,l.spaceId)}:{})});
  return {
-  schema:"saberia-diagnostico-horarios-v23.1",mode:["preserve","optimize","replace"].includes(mode)?mode:"replace",
+  schema:"saberia-diagnostico-horarios-v23.2",mode:["preserve","optimize","replace"].includes(mode)?mode:"replace",
   data:{days,slots:s.slots.map((x,i)=>({name:"Período "+(i+1),start:time(x.start),end:time(x.end),break:Boolean(x.break),shift:shift(x.shift)})),
    teachers:s.teachers.map(x=>({id:ts.get(x.id),name:ts.get(x.id),workload:num(x.workload),...privacyAvailability(x)})),
    classes:s.classes.map(x=>({id:cs.get(x.id),name:cs.get(x.id),shift:shift(x.shift),students:num(x.students),...(x.homeSpaceId?{homeSpaceId:reference(rs,x.homeSpaceId)}:{})})),
@@ -1118,7 +1345,7 @@ export function anonymizedPlanningDiagnostic(s,proposal=null,mode="replace"){
   result:proposal?{total:proposal.total,allocated:proposal.allocated,attempts:proposal.attempts,complete:proposal.complete,
    diagnostics:proposal.diagnostics?{status:proposal.diagnostics.status,elapsedMs:proposal.diagnostics.elapsedMs,singleBlocks:proposal.diagnostics.singleBlocks,blocks:proposal.diagnostics.blocks,
     issues:proposal.diagnostics.issues.map(x=>({code:x.code,deficit:x.deficit}))}:null,
-   pending:(proposal.pending||[]).map(x=>({classId:reference(cs,x.classId),subjectId:reference(ss,x.subjectId),teacherId:reference(ts,x.teacherId),workload:x.workload,placed:x.placed,missing:x.missing,positions:x.positions})),
+   pending:(proposal.pending||[]).map(x=>({classId:reference(cs,x.classId),subjectId:reference(ss,x.subjectId),teacherId:reference(ts,x.teacherId),workload:x.workload,placed:x.placed,missing:x.missing,positions:x.positions,...(x.audit?{audit:x.audit}:{})})),
    lessons:(proposal.lessons||[]).map(lesson)}:null
  };
 }

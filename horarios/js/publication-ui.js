@@ -1,4 +1,4 @@
-import {validate,validateCalendar} from "./validation.js?v=23.1";
+import {validate,validateCalendar} from "./validation.js?v=23.2";
 import {renderConsultation} from "./consultation.js?v=12";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export function publicationProblems(s){
