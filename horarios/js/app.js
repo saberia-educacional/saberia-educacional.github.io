@@ -3,21 +3,21 @@ import {draftVersion,auditKind,renderReports} from "./audit.js?v=20";
 import { defaults } from "./storage.js?v=10";
 import { renderView, slotRow } from "./views.js?v=22";
 import { bindSchedule } from "./schedule.js?v=10";
-import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=22.2";
-import { generatePlan, anonymizedPlanningDiagnostic, blockStats, singleDayIssues, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=23";
-import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=23";
+import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=23.1";
+import { generatePlan, anonymizedPlanningDiagnostic, blockStats, singleDayIssues, tripleDayIssues, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=23.1";
+import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=23.1";
 import {renderConsultation,reportCSV,heading} from "./consultation.js?v=13";
 import {readTeacherFile,prepareImport,csvEncode,importTemplate} from "./import-teachers.js?v=22";
 import {renderImport} from "./import-ui.js?v=22";
 import {renderSpaces,spaceFields,spaceAvailabilityFields} from "./spaces-ui.js?v=10";
-import {renderPublication,publicationProblems} from "./publication-ui.js?v=22.2";
+import {renderPublication,publicationProblems} from "./publication-ui.js?v=23.1";
 import {renderPeriods,renderHistory} from "./periods-ui.js?v=12";
 import {renderAcademic,renderPersonal,personalSelection} from "./academic-ui.js?v=17";
 import {renderDaily,historyRows as dailyHistoryRows} from "./daily-ui.js?v=17";
 import {dateDefault,validDate,activeEvents,prepareDailyEvent} from "./daily.js?v=17";
 import {prepareRequest} from "./requests.js?v=17";
 import {renderRequests} from "./requests-ui.js?v=17";
-import {managerMetrics,renderManagerDashboard,managerReportSheets} from "./manager-dashboard.js?v=22.2";
+import {managerMetrics,renderManagerDashboard,managerReportSheets} from "./manager-dashboard.js?v=23.1";
 import {buildManagerWorkbook,workbookLogo} from "./manager-xlsx.js?v=17";
 import {calendarBounds,inCalendarPeriod,validCalendarDate,normalizeCalendarInput,withCalendar,monthShift} from "./calendar.js?v=17";
 import {renderCalendar} from "./calendar-ui.js?v=17";
@@ -1530,7 +1530,7 @@ async function planningAction(name,value){
   if(name==="discard"){resetPlanning();render();return;}
   if(name==="diagnostic"){
     const currentProposal=proposal?.sourceFingerprint===planningFingerprint(state)?proposal:null;
-    download("saberia-diagnostico-horarios-v23.json",JSON.stringify(anonymizedPlanningDiagnostic(state,currentProposal,planningMode),null,2),"application/json");
+    download("saberia-diagnostico-horarios-v23_1.json",JSON.stringify(anonymizedPlanningDiagnostic(state,currentProposal,planningMode),null,2),"application/json");
     return;
   }
   if(name==="generate"){
@@ -1559,7 +1559,7 @@ async function planningAction(name,value){
     const p=proposal,session=sessionSerial,serial=loadSerial,institutionId=activeInstitution.id;
     if(p.sourceFingerprint!==planningFingerprint(state)){resetPlanning();render();return toast("A grade mudou. Gere uma nova proposta.","error");}
     if(!p.allocated)return toast("Não há aulas alocadas para aplicar.","error");
-    const errors=[...hardIssues(state,p.lessons,state.curriculum,{requireCurriculum:true}),...singleDayIssues(state,p.lessons)];
+    const errors=[...hardIssues(state,p.lessons,state.curriculum,{requireCurriculum:true}),...singleDayIssues(state,p.lessons),...tripleDayIssues(state,p.lessons,state.curriculum)];
     if(errors.length)return toast("Proposta inválida: "+errors[0].message,"error");
     const blockCheck=blockStats(state,p.lessons,state.curriculum);
     if(blockCheck.preferredMatched!==p.lessons.length)return toast("Cada disciplina da turma deve ter toda a carga em um único bloco consecutivo no mesmo dia. Gere outra proposta.","error");

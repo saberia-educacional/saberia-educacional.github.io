@@ -283,6 +283,36 @@ export function singleDayIssues(s,lessons=s.lessons){
  }
  return messages;
 }
+// V23.1: nas turmas que têm ao menos um vínculo de uma aula, dias
+// contendo disciplina de três aulas devem obedecer a uma destas sequências.
+export const TRIPLE_DAY_PATTERNS=Object.freeze([[3,2,1],[3,1,2],[1,2,3],[2,1,3],[3,3]].map(Object.freeze));
+function tripleRuleClasses(rows){
+ const singles=new Set(rows.filter(r=>Number(r.workload)===1).map(r=>r.classId));
+ return new Set(rows.filter(r=>Number(r.workload)===3&&singles.has(r.classId)).map(r=>r.classId));
+}
+export function tripleDayIssues(s,lessons=s.lessons,rows=Array.isArray(s.curriculum)?s.curriculum:[]){
+ const affected=tripleRuleClasses(rows),triple=new Set(rows.filter(r=>Number(r.workload)===3).map(r=>JSON.stringify([r.classId,r.subjectId])));
+ if(!affected.size)return [];
+ const groups=new Map();
+ for(const l of lessons){if(!affected.has(l.classId))continue;const k=JSON.stringify([l.classId,l.day]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(l);}
+ const issues=[];
+ for(const list of groups.values()){
+  if(!list.some(l=>triple.has(JSON.stringify([l.classId,l.subjectId]))))continue;
+  const sorted=list.slice().sort((a,b)=>a.slot-b.slot),first=sorted[0],lengths=[];
+  let subject=null;
+  for(const l of sorted){
+   const k=JSON.stringify([l.subjectId,l.teacherId]);
+   if(k!==subject){lengths.push(1);subject=k;}else lengths[lengths.length-1]++;
+  }
+  const contiguous=sorted.slice(1).every((l,i)=>adjacentSlots(s,sorted[i].slot,l.slot));
+  const valid=contiguous&&TRIPLE_DAY_PATTERNS.some(p=>p.length===lengths.length&&p.every((n,i)=>n===lengths[i]));
+  if(!valid){
+   const c=s.classes.find(x=>x.id===first.classId)?.name||"Turma",day=s.days[first.day]||"Dia inválido";
+   issues.push({id:null,message:c+" — "+day+": dia com disciplina de três aulas deve ter seis aulas consecutivas nas combinações 3+2+1, 3+1+2, 1+2+3, 2+1+3 ou 3+3. Encontrado: "+lengths.join("+")+"."});
+  }
+ }
+ return issues;
+}
 // Qualidade da grade: conta períodos letivos vazios entre aulas de um
 // mesmo dia/turno (intervalos e mudanças de turno não contam).
 function shiftRanks(s){
@@ -484,8 +514,131 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
   }
   demands.push(d);
  }
+ // Combinações são montadas sobre opções de blocos já compatíveis com
+ // horário, docentes e espaços. Uma disciplina nunca pode preencher
+ // dois segmentos do mesmo dia.
+ const patternClasses=tripleRuleClasses(rows),ruleDays=new Map(),patternFailures=[];
+ const dkey=(classId,day)=>JSON.stringify([classId,day]);
+ const shape=(length,slot)=>length+":"+slot;
+ const groupsByClass=new Map();
+ for(const d of demands){if(!groupsByClass.has(d.classId))groupsByClass.set(d.classId,[]);groupsByClass.get(d.classId).push(d);}
+ // Enumerador pequeno (dois ou três segmentos): opções distintas por
+ // vínculo, e todos os vínculos preservados do dia devem estar presentes.
+ function enumerateTemplate(template,selected,domainMap,limit=Infinity){
+  const used=new Set(selected.map(x=>x.d.i)),placed=new Map(selected.map(x=>[shape(x.d.workload,x.o.slot),x])),answers=[];
+  if(placed.size!==selected.length)return answers;
+  if(selected.some(x=>!template.shapes.has(shape(x.d.workload,x.o.slot))))return answers;
+  const segments=template.segments.filter(seg=>!placed.has(seg.key)),stack=[];
+  function fill(i){
+   if(answers.length>=limit)return;
+   if(i===segments.length){
+    if([...template.fixed].every(id=>used.has(id)))answers.push(stack.slice());
+    return;
+   }
+   const seg=segments[i];
+   for(const item of seg.options){
+    if(used.has(item.d.i))continue;
+    if(domainMap&&!domainMap.get(item.d)?.has(item.o))continue;
+    used.add(item.d.i);stack.push(item);fill(i+1);stack.pop();used.delete(item.d.i);
+    if(answers.length>=limit)return;
+   }
+  }
+  fill(0);return answers;
+ }
+ for(const classId of patternClasses){
+  const group=groupsByClass.get(classId)||[],byShape=new Map();
+  for(const d of group)for(const o of d.options){
+   const k=o.day+":"+shape(d.workload,o.slot);
+   if(!byShape.has(k))byShape.set(k,[]);
+   byShape.get(k).push({d,o});o.patternMask=0n;
+  }
+  const c=classes.get(classId);
+  for(let day=0;day<s.days.length;day++){
+   if(cancelled())return null;
+   const fixedIds=new Set(group.filter(d=>[...d.retained.values()].some(l=>l.day===day)).map(d=>d.i));
+   const fixedTriple=group.some(d=>d.workload===3&&fixedIds.has(d.i));
+   const templates=[];
+   for(const startCell of cells.filter(p=>p.day===day)){
+    const positions=[];let k=startCell.k;
+    for(let i=0;i<6;i++){
+     if(k<0||Math.floor(k/N)!==day||String(c.shift||"").trim()&&shiftName(c.shift)!==slotShift(s.slots[k%N]))break;
+     positions.push(k%N);k=nextKey(k);
+    }
+    if(positions.length!==6)continue;
+    for(const pattern of TRIPLE_DAY_PATTERNS){
+     let offset=0;
+     const segments=pattern.map(length=>{const slot=positions[offset],key=shape(length,slot);offset+=length;return {key,length,options:byShape.get(day+":"+key)||[]};});
+     if(segments.some(seg=>!seg.options.length))continue;
+     const template={segments,shapes:new Set(segments.map(seg=>seg.key)),fixed:fixedIds,bit:1n<<BigInt(templates.length)};
+     if(!enumerateTemplate(template,[],null,1).length)continue;
+     templates.push(template);
+     for(const seg of segments)for(const {o} of seg.options)o.patternMask|=template.bit;
+    }
+   }
+   ruleDays.set(dkey(classId,day),{classId,day,templates,fixedTriple,allMask:templates.reduce((mask,t)=>mask|t.bit,0n)});
+   if(fixedTriple&&!templates.length)throw Error(c.name+" — "+s.days[day]+": as aulas preservadas não permitem nenhuma das combinações de seis aulas com bloco de três. Escolha Regerar toda a grade.");
+  }
+  for(const d of group)if(d.workload===3){
+   const beforeCount=d.options.length;
+   d.options=d.options.filter(o=>o.patternMask);
+   if(beforeCount&&!d.options.length){
+    d.patternNoOption=true;
+    patternFailures.push(d);
+   }
+   if(d.mandatory&&!d.options.length)throw Error(c.name+": uma disciplina de três aulas já alocada não pode ser mantida/formar a combinação exigida. Escolha Regerar toda a grade.");
+  }
+ }
+ // Estado incremental de cada dia. Uma turma sem a combinação ativada
+ // conserva todos os comportamentos anteriores.
+ function dayCandidate(state,d,o){
+  if(!patternClasses.has(d.classId))return true;
+  const rule=ruleDays.get(dkey(d.classId,o.day)),prior=state.get(dkey(d.classId,o.day));
+  const active=rule.fixedTriple||prior?.triple||d.workload===3;
+  if(!active)return true;
+  const mask=(prior?.mask??rule.allMask)&(o.patternMask??0n);
+  return mask!==0n&&(prior?.sum||0)+d.workload<=6;
+ }
+ function dayPlace(state,d,o){
+  if(!patternClasses.has(d.classId))return ()=>{};
+  const k=dkey(d.classId,o.day),rule=ruleDays.get(k),prior=state.get(k);
+  const item={d,o};
+  state.set(k,{rule,mask:(prior?.mask??rule.allMask)&(o.patternMask??0n),sum:(prior?.sum||0)+d.workload,triple:!!(rule.fixedTriple||prior?.triple||d.workload===3),items:[...(prior?.items||[]),item]});
+  return ()=>{if(prior)state.set(k,prior);else state.delete(k);};
+ }
+ const dayComplete=state=>[...state.values()].every(v=>!v.triple||v.sum===6&&v.mask!==0n);
+ function inspectSelection(selection){
+  const days=new Map(),bad=new Set();
+  for(const {d,o} of selection){
+   if(!dayCandidate(days,d,o))bad.add(dkey(d.classId,o.day));
+   dayPlace(days,d,o);
+  }
+  for(const [k,v] of days)if(v.triple&&(v.sum!==6||!v.mask))bad.add(k);
+  return {days,bad,valid:bad.size===0};
+ }
+ function dayCompletions(v,domainMap,limit=Infinity){
+  const answers=[],seen=new Set();
+  for(const t of v.rule.templates){
+   if(!(t.bit&v.mask))continue;
+   for(const list of enumerateTemplate(t,v.items,domainMap,limit)){
+    const key=list.map(x=>x.d.i+":"+x.o.slot).sort().join(",");
+    if(!seen.has(key)){seen.add(key);answers.push(list);if(answers.length>=limit)return answers;}
+   }
+  }
+  return answers;
+ }
  const total=demands.reduce((n,d)=>n+d.workload,0),mandatoryCount=demands.filter(d=>d.mandatory).length;
  const diagnostics=capacityDiagnostics(demands,teachers,classes,s.subjects,limits,baseLoad,bits.length);
+ for(const d of patternFailures){
+  diagnostics.issues.unshift({code:"triple-day-pattern",message:(classes.get(d.classId)?.name||"Turma")+" — "+(s.subjects.find(x=>x.id===d.subjectId)?.name||"Disciplina")+": nenhuma combinação autorizada de seis aulas pode incluir este bloco de três.",deficit:d.need});
+ }
+ for(const classId of patternClasses){
+  const group=groupsByClass.get(classId)||[],triples=group.filter(d=>d.workload===3).length,hasPair=group.some(d=>d.workload===2);
+  if(triples%2===1&&!hasPair){
+   diagnostics.issues.unshift({code:"triple-day-parity",message:(classes.get(classId)?.name||"Turma")+": há "+triples+" disciplinas de três aulas e nenhuma de duas. Com as combinações permitidas, um número ímpar de blocos de três exige pelo menos um bloco de duas e um de uma.",deficit:3});
+   diagnostics.minimumMissing=Math.max(diagnostics.minimumMissing,3);
+  }
+ }
+ diagnostics.patternClasses=patternClasses.size;
  const searchCeiling=diagnostics.issues.length?Math.max(0,total-diagnostics.minimumMissing):total;
  // Pressão estática de cada recurso por período: preferir posições que
  // comprometam menos alternativas dos outros vínculos. A regra de bloco
@@ -540,7 +693,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
  }
  // Em otimização, nunca perde aulas de vínculos já existentes. Uma
  // grade antiga fragmentada só serve de referência, nunca de resultado.
- if(optimizeExisting&&!blockStats(s,original,rows).mismatches.size&&!hardIssues(s,original,rows,{requireCurriculum:true}).length){
+ if(optimizeExisting&&!blockStats(s,original,rows).mismatches.size&&!hardIssues(s,original,rows,{requireCurriculum:true}).length&&!tripleDayIssues(s,original,rows).length){
   best=original;bestCount=original.length;bestStats=planStats(s,original);
  }else if(!mandatoryCount){
   best=fixed;bestCount=fixed.length;bestStats=planStats(s,fixed);
@@ -556,12 +709,12 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
    return o?[{d,o}]:[];
   });
  }
- if(Array.isArray(seedLessons)&&!hardIssues(s,seedLessons,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,seedLessons).length&&!blockStats(s,seedLessons,rows).mismatches.size){
+ if(Array.isArray(seedLessons)&&!hardIssues(s,seedLessons,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,seedLessons).length&&!tripleDayIssues(s,seedLessons,rows).length&&!blockStats(s,seedLessons,rows).mismatches.size){
   const prior=selectionFrom(seedLessons);
   if(prior.filter(x=>x.d.mandatory).length===mandatoryCount){
    try{
     const candidate=materialize(prior);
-    if(candidate.length>bestCount&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length){
+    if(candidate.length>bestCount&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length&&!tripleDayIssues(s,candidate,rows).length){
      best=candidate;bestCount=candidate.length;bestSelection=prior;bestStats=planStats(s,best);
     }
    }catch{/* A semente é apenas uma sugestão; não substitui validação. */}
@@ -607,7 +760,9 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
    for(const [k] of tasksByCell){const n=matchRooms(k,null,true);if(n){roomDeficits.set(k,n);cost+=n;}}
    for(const arr of countsT.values())for(const n of arr)if(n>1)cost+=n*(n-1)/2;
    for(const arr of countsC.values())for(const n of arr)if(n>1)cost+=n*(n-1)/2;
-   for(const [d,o] of chosen)if(o.newCells.some(q=>ct(d)[q.k]>1||cc(d)[q.k]>1)||o.roomCells.some(q=>roomDeficits.has(q.k)))bad.push(d);
+   const invalid=inspectSelection([...chosen].map(([d,o])=>({d,o}))).bad;
+   cost+=invalid.size*4;
+   for(const [d,o] of chosen)if(o.newCells.some(q=>ct(d)[q.k]>1||cc(d)[q.k]>1)||o.roomCells.some(q=>roomDeficits.has(q.k))||invalid.has(dkey(d.classId,o.day)))bad.push(d);
    return {cost,bad};
   }
   const classGroups=new Map();
@@ -627,25 +782,40 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
      if(mask&o.newMask){ok=false;break;}
      mask|=o.newMask;score+=scored.get(d).find(v=>v.o===o).cost;
     }
-    if(ok){result=previous;min=score;}
+    if(ok&&inspectSelection(previous).valid){result=previous;min=score;}
    }
-   const selected=[];
+   const selected=[],localDays=new Map();
    function dfs(rest,mask,cost){
     if(++nodes>budgetNodes||now()>=until||cost>=min)return;
-    if(!rest.length){result=selected.slice();min=cost;return;}
-    let choice=null,opts=[],rank=Infinity,lower=cost;
+    if(!rest.length){if(dayComplete(localDays)){result=selected.slice();min=cost;}return;}
+    let choice=null,opts=[],rank=Infinity,lower=cost;const available=new Map();
     for(const d of rest){
-     const domain=scored.get(d).filter(v=>!(v.o.newMask&mask));
+     const domain=scored.get(d).filter(v=>!(v.o.newMask&mask)&&dayCandidate(localDays,d,v.o));
      if(!domain.length)return;
-     lower+=domain[0].cost;
-     const metric=domain.length-d.workload*.012;
+     lower+=domain[0].cost;available.set(d,domain);
+     const metric=domain.length*(d.workload===3&&patternClasses.has(d.classId)?.42:1)-d.workload*.012;
      if(metric<rank){choice=d;opts=domain;rank=metric;}
     }
     if(lower>=min)return;
+    const opened=[...localDays.values()].filter(v=>v.triple&&v.sum<6);
+    if(opened.length){
+     const domainMap=new Map([...available].map(([d,opts])=>[d,new Set(opts.map(v=>v.o))]));
+     let bundles=null;
+     for(const v of opened){const options=dayCompletions(v,domainMap);if(!options.length)return;if(bundles===null||options.length<bundles.length)bundles=options;}
+     const alternatives=bundles.map(list=>({list,value:list.reduce((n,{d,o})=>n+available.get(d).find(v=>v.o===o).cost,0)})).sort((a,b)=>a.value-b.value);
+     for(const {list,value} of alternatives){
+      if(nodes>budgetNodes||now()>=until||cost+value>=min)break;
+      let nextMask=mask;const undos=[],used=new Set();
+      for(const {d,o} of list){nextMask|=o.newMask;undos.push(dayPlace(localDays,d,o));selected.push({d,o});used.add(d);}
+      dfs(rest.filter(d=>!used.has(d)),nextMask,cost+value);
+      for(const undo of undos.reverse()){undo();selected.pop();}
+     }
+     return;
+    }
     const remaining=rest.filter(d=>d!==choice);
     for(const {o,cost:value} of opts){
      if(nodes>budgetNodes||now()>=until||cost+value>=min)break;
-     selected.push({d:choice,o});dfs(remaining,mask|o.newMask,cost+value);selected.pop();
+     const undo=dayPlace(localDays,choice,o);selected.push({d:choice,o});dfs(remaining,mask|o.newMask,cost+value);selected.pop();undo();
      if(min<.001&&!perturb)break;
     }
    }
@@ -680,7 +850,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
      // A carga docente total já passou pelo teste de capacidade.
      // O emparelhamento de salas é confirmado novamente na materialização.
      const candidate=materialize(selection);
-     if(candidate.length===total&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,candidate).length){
+     if(candidate.length===total&&!hardIssues(s,candidate,rows,{requireCurriculum:true}).length&&!singleDayIssues(s,candidate).length&&!tripleDayIssues(s,candidate,rows).length){
       best=candidate;bestCount=total;bestSelection=selection;bestStats=planStats(s,candidate);
       onProgress(total,total,usedAttempts,"repair");return true;
      }
@@ -695,8 +865,9 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
      for(const d of bad){const o=chosen.get(d);for(const q of o.newCells){if(ct(d)[q.k]>1)wt(d)[q.k]=Math.min(12,wt(d)[q.k]+1);if(cc(d)[q.k]>1)wc(d)[q.k]=Math.min(12,wc(d)[q.k]+1);}}
     }
     if(iteration-lastImprovement>Math.max(140,demands.length)){initialize(random()<.55);continue;}
-    if(iteration%3!==0){
-     const d=bad[Math.floor(random()*bad.length)],group=classGroups.get(d.classId);
+    const selectedBad=bad[Math.floor(random()*bad.length)];
+    if(iteration%3!==0||patternClasses.has(selectedBad.classId)){
+     const d=selectedBad,group=classGroups.get(d.classId);
      repack(group,true,iteration%7===0,1500);continue;
     }
     // Aulas unitárias podem sair de um conflito com custo pequeno,
@@ -737,7 +908,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
   const random=rngSeed(((attempt+1)*81771+total+Number(seed||0))>>>0);
   const tBusy=new Map(baseTeacher),cBusy=new Map(baseClass),tLoad=new Map(baseLoad);
   tasksByCell.clear();
-  const selected=[];
+  const selected=[],dayStates=new Map();
   let nodes=0,full=false;
   // Reinícios limitados: depois da primeira busca, variar o desempate
   // evita repetir os mesmos bloqueios. Orçamento total é compartilhado.
@@ -747,18 +918,18 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
   const noise=new Map(demands.map(d=>[d,random()]));
   const alive=()=>!cancelled()&&now()<runDeadline&&nodes<nodeLimit&&!full;
   function fits(d,o){
-   return !(o.newMask&(tBusy.get(d.teacherId)||0n))&&!(o.newMask&(cBusy.get(d.classId)||0n))&&
+   return dayCandidate(dayStates,d,o)&&!(o.newMask&(tBusy.get(d.teacherId)||0n))&&!(o.newMask&(cBusy.get(d.classId)||0n))&&
     (tLoad.get(d.teacherId)||0)+d.need<=limits.get(d.teacherId)&&o.roomCells.every(q=>matchRooms(q.k,q)!==null);
   }
   function place(d,o){
    const t=tBusy.get(d.teacherId)||0n,c=cBusy.get(d.classId)||0n,n=tLoad.get(d.teacherId)||0;
    tBusy.set(d.teacherId,t|o.newMask);cBusy.set(d.classId,c|o.newMask);tLoad.set(d.teacherId,n+d.need);
    for(const q of o.roomCells){if(!tasksByCell.has(q.k))tasksByCell.set(q.k,[]);tasksByCell.get(q.k).push(q);}
-   selected.push({d,o});
-   return ()=>{selected.pop();for(const q of o.roomCells){const a=tasksByCell.get(q.k);a.pop();if(!a.length)tasksByCell.delete(q.k);}tBusy.set(d.teacherId,t);cBusy.set(d.classId,c);tLoad.set(d.teacherId,n);};
+   const undoDay=dayPlace(dayStates,d,o);selected.push({d,o});
+   return ()=>{undoDay();selected.pop();for(const q of o.roomCells){const a=tasksByCell.get(q.k);a.pop();if(!a.length)tasksByCell.delete(q.k);}tBusy.set(d.teacherId,t);cBusy.set(d.classId,c);tLoad.set(d.teacherId,n);};
   }
   function record(allocated,required,leaf=false){
-   if(required!==0||allocated<bestCount)return;
+   if(required!==0||allocated<bestCount||!dayComplete(dayStates))return;
    if(allocated>bestCount){
     bestCount=allocated;bestSelection=selected.slice();best=null;bestStats=null;
     if(now()-lastProgress>90){onProgress(allocated,total,usedAttempts,"search");lastProgress=now();}
@@ -782,10 +953,33 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
     if(!feasible.length){if(d.mandatory)return;continue;}
     active.push(d);domains.set(d,feasible);bound+=d.need;
     // MRV: primeiro vínculos obrigatórios, depois o menor domínio.
-    const weight=(d.mandatory?-1e6:0)+feasible.length-(d.workload*.001)+(attempt?noise.get(d)*.9:0);
+    const weight=(d.mandatory?-1e6:0)+feasible.length*(d.workload===3&&patternClasses.has(d.classId)?.42:1)-(d.workload*.001)+(attempt?noise.get(d)*.9:0);
     if(weight<rank){choice=d;options=feasible;rank=weight;}
    }
    if(!choice||bound<bestCount||(!optimizeExisting&&bound===bestCount))return;
+   const opened=[...dayStates.values()].filter(v=>v.triple&&v.sum<6);
+   if(opened.length){
+    const domainMap=new Map([...domains].map(([d,opts])=>[d,new Set(opts)]));
+    let bundles=null;
+    for(const v of opened){
+     const completions=dayCompletions(v,domainMap);
+     if(!completions.length)return;
+     if(bundles===null||completions.length<bundles.length)bundles=completions;
+    }
+    const alternatives=bundles.map(list=>({list,score:list.reduce((n,x)=>n+x.o.pressure/Math.max(1,x.d.need),0)+(attempt?random()*2:0)})).sort((a,b)=>a.score-b.score);
+    for(const {list} of alternatives){
+     if(!alive())return;
+     const undo=[],used=new Set();let added=0,mandatory=0,ok=true;
+     for(const {d,o} of list){
+      if(!fits(d,o)){ok=false;break;}
+      undo.push(place(d,o));used.add(d);added+=d.need;mandatory+=Number(d.mandatory);
+     }
+     if(ok)await search(active.filter(d=>!used.has(d)),allocated+added,required-mandatory);
+     for(const fn of undo.reverse())fn();
+     if(full)return;
+    }
+    return;
+   }
    const rest=active.filter(d=>d!==choice);
    const neighbors=rest.filter(d=>d.classId===choice.classId||d.teacherId===choice.teacherId);
    function impact(o){
@@ -865,7 +1059,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
  if(best===null&&bestSelection)best=materialize(bestSelection);
  if(!best)throw Error("Não foi encontrado um arranjo que preserve as aulas existentes em blocos completos. Escolha Regerar toda a grade para tentar outra distribuição.");
  if(optimizeExisting)best=preserveExistingIds(s.lessons,best);
- const errors=[...hardIssues(s,best,rows,{requireCurriculum:true}),...singleDayIssues(s,best)];
+ const errors=[...hardIssues(s,best,rows,{requireCurriculum:true}),...singleDayIssues(s,best),...tripleDayIssues(s,best,rows)];
  if(errors.length)throw Error("A proposta não passou na verificação de segurança acadêmica: "+errors[0].message);
  const stats=planStats(s,best),actual=demandCounts(best),teacherCounts=new Map();
  for(const l of best)teacherCounts.set(l.teacherId,(teacherCounts.get(l.teacherId)||0)+1);
@@ -876,7 +1070,9 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
   else if(teacherLimit(teachers.get(d.teacherId))<d.workload||(teacherCounts.get(d.teacherId)||0)+missing>limits.get(d.teacherId))reason="Limite de carga semanal do professor insuficiente para o bloco inteiro.";
   else if(d.teacherMax<d.workload)reason="Disponibilidade docente: maior sequência compatível em um dia é de "+d.teacherMax+" aula(s).";
   else if(d.roomMax<d.workload)reason="Espaços disponíveis não comportam o bloco inteiro no mesmo dia.";
+  else if(d.patternNoOption)reason="Não há combinação autorizada de seis aulas que inclua este bloco de três.";
   else if(!d.options.length)reason="Nenhum bloco inteiro disponível com as aulas preservadas e as demais restrições.";
+  else if(d.workload===3&&patternClasses.has(d.classId))reason="Não foi encontrado um dia com a combinação completa 3+2+1, 3+1+2, 1+2+3, 2+1+3 ou 3+3 sem conflitos.";
   return {classId:d.classId,subjectId:d.subjectId,teacherId:d.teacherId,workload:d.workload,placed,missing,reason,positions:d.options.length};
  }).filter(d=>d.missing>0);
  const runs=currentRunLengths(s,best);
@@ -884,7 +1080,7 @@ export async function generatePlan(s,{preserve=true,optimizeExisting=false,attem
  const existingById=new Map(s.lessons.map(l=>[l.id,l]));
  const retained=optimizeExisting?best.filter(l=>{const old=existingById.get(l.id);return old&&old.day===l.day&&old.slot===l.slot&&(old.spaceId||"")===(l.spaceId||"");}).length:fixed.length;
  const metrics=p=>({allocated:p.lessons.length,preferredMatched:p.preferredMatched,singleLessons:p.singleLessons,teacherGaps:p.teacherGaps,classGaps:p.classGaps,teacherDays:p.teacherDays,classDaySpread:p.classDaySpread,spaceChanges:p.spaceChanges});
- const noImprovement=optimizeExisting&&comparePlans(stats,before)>=0&&!before.mismatches.size&&!hardIssues(s,s.lessons,rows,{requireCurriculum:true}).length;
+ const noImprovement=optimizeExisting&&comparePlans(stats,before)>=0&&!before.mismatches.size&&!tripleDayIssues(s,s.lessons,rows).length&&!hardIssues(s,s.lessons,rows,{requireCurriculum:true}).length;
  onProgress(best.length,total,usedAttempts,"done");
  return {lessons:best,total,allocated:best.length,withSpace:best.filter(l=>l.spaceId).length,spaceChanges:stats.spaceChanges,pending,retained,attempts:usedAttempts,complete:best.length===total,
   pairs:stats.pairs,triples:stats.triples,quadruples:stats.quadruples,pairedLessons:stats.pairedLessons,tripledLessons:stats.tripledLessons,quadrupledLessons:stats.quadrupledLessons,singleLessons:stats.singleLessons,longRuns:stats.longRuns,longLessons:stats.longLessons,preferredMatched:stats.preferredMatched,
@@ -912,7 +1108,7 @@ export function anonymizedPlanningDiagnostic(s,proposal=null,mode="replace"){
   ...(r.spaceId?{spaceId:reference(rs,r.spaceId)}:{})});
  const lesson=(l,i)=>({id:"A"+(i+1),classId:reference(cs,l.classId),subjectId:reference(ss,l.subjectId),teacherId:reference(ts,l.teacherId),day:num(l.day),slot:num(l.slot),...(l.spaceId?{spaceId:reference(rs,l.spaceId)}:{})});
  return {
-  schema:"saberia-diagnostico-horarios-v23",mode:["preserve","optimize","replace"].includes(mode)?mode:"replace",
+  schema:"saberia-diagnostico-horarios-v23.1",mode:["preserve","optimize","replace"].includes(mode)?mode:"replace",
   data:{days,slots:s.slots.map((x,i)=>({name:"Período "+(i+1),start:time(x.start),end:time(x.end),break:Boolean(x.break),shift:shift(x.shift)})),
    teachers:s.teachers.map(x=>({id:ts.get(x.id),name:ts.get(x.id),workload:num(x.workload),...privacyAvailability(x)})),
    classes:s.classes.map(x=>({id:cs.get(x.id),name:cs.get(x.id),shift:shift(x.shift),students:num(x.students),...(x.homeSpaceId?{homeSpaceId:reference(rs,x.homeSpaceId)}:{})})),
