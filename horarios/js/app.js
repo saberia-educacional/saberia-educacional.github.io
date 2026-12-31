@@ -4,8 +4,8 @@ import { defaults } from "./storage.js?v=10";
 import { renderView, slotRow } from "./views.js?v=22";
 import { bindSchedule } from "./schedule.js?v=10";
 import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=10";
-import { generatePlan, blockStats, intervalIssues, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=19.3";
-import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=19.3";
+import { generatePlan, blockStats, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=22.1";
+import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=22.1";
 import {renderConsultation,reportCSV,heading} from "./consultation.js?v=13";
 import {readTeacherFile,prepareImport,csvEncode,importTemplate} from "./import-teachers.js?v=22";
 import {renderImport} from "./import-ui.js?v=22";
@@ -1553,13 +1553,12 @@ async function planningAction(name,value){
     finally{if(token===planToken){progress=null;render();}}
     return;
   }
-  if(name==="apply"&&proposal&&!proposal.noImprovement&&!proposal.strictBlocked&&!proposal.intervalBlocked){
+  if(name==="apply"&&proposal&&!proposal.noImprovement&&!proposal.strictBlocked){
     const p=proposal,session=sessionSerial,serial=loadSerial,institutionId=activeInstitution.id;
     if(p.sourceFingerprint!==planningFingerprint(state)){resetPlanning();render();return toast("A grade mudou. Gere uma nova proposta.","error");}
     if(!p.allocated)return toast("Não há aulas alocadas para aplicar.","error");
     const errors=hardIssues(state,p.lessons,state.curriculum,{requireCurriculum:true});
     if(errors.length)return toast("Proposta inválida: "+errors[0].message,"error");
-    if(intervalIssues(state,p.lessons).length)return toast("A proposta tem disciplinas ou professores diferentes nos dois lados do intervalo. Reorganize a grade.","error");
     const blockCheck=blockStats(state,p.lessons,state.curriculum);
     if(p.strictBlocks&&blockCheck.preferredMatched!==p.lessons.length)return toast("A proposta contém aulas fora dos blocos obrigatórios. Gere outra proposta ou autorize a flexibilidade.","error");
     if(!confirm((p.complete?"Aplicar a proposta de "+p.allocated+" aulas?":"Aplicar proposta PARCIAL? Faltarão "+(p.total-p.allocated)+" aulas.")+(p.mode==="optimize"?" A otimização pode realocar aulas já existentes.":"")+(blockCheck.preferredMatched<p.lessons.length?" ATENÇÃO: a proposta contém "+(p.lessons.length-blockCheck.preferredMatched)+" aula(s) fora da composição preferencial.":"")+" Isso atualizará apenas o rascunho do período selecionado."))return;
