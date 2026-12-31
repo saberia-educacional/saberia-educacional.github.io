@@ -3,21 +3,21 @@ import {draftVersion,auditKind,renderReports} from "./audit.js?v=20";
 import { defaults } from "./storage.js?v=10";
 import { renderView, slotRow } from "./views.js?v=22";
 import { bindSchedule } from "./schedule.js?v=10";
-import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=10";
-import { generatePlan, blockStats, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=22.1";
-import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=22.1";
+import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=22.2";
+import { generatePlan, blockStats, singleDayIssues, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=22.2";
+import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=22.2";
 import {renderConsultation,reportCSV,heading} from "./consultation.js?v=13";
 import {readTeacherFile,prepareImport,csvEncode,importTemplate} from "./import-teachers.js?v=22";
 import {renderImport} from "./import-ui.js?v=22";
 import {renderSpaces,spaceFields,spaceAvailabilityFields} from "./spaces-ui.js?v=10";
-import {renderPublication,publicationProblems} from "./publication-ui.js?v=12";
+import {renderPublication,publicationProblems} from "./publication-ui.js?v=22.2";
 import {renderPeriods,renderHistory} from "./periods-ui.js?v=12";
 import {renderAcademic,renderPersonal,personalSelection} from "./academic-ui.js?v=17";
 import {renderDaily,historyRows as dailyHistoryRows} from "./daily-ui.js?v=17";
 import {dateDefault,validDate,activeEvents,prepareDailyEvent} from "./daily.js?v=17";
 import {prepareRequest} from "./requests.js?v=17";
 import {renderRequests} from "./requests-ui.js?v=17";
-import {managerMetrics,renderManagerDashboard,managerReportSheets} from "./manager-dashboard.js?v=17";
+import {managerMetrics,renderManagerDashboard,managerReportSheets} from "./manager-dashboard.js?v=22.2";
 import {buildManagerWorkbook,workbookLogo} from "./manager-xlsx.js?v=17";
 import {calendarBounds,inCalendarPeriod,validCalendarDate,normalizeCalendarInput,withCalendar,monthShift} from "./calendar.js?v=17";
 import {renderCalendar} from "./calendar-ui.js?v=17";
@@ -1528,11 +1528,6 @@ async function planningAction(name,value){
     await commit(()=>{state.curriculum=legacyCurriculum(state)},"Distribuições copiadas. Revise professor e carga por turma.");return;
   }
   if(name==="discard"){resetPlanning();render();return;}
-  if(name==="relax"){
-    if(!proposal?.strictBlocks||(!proposal.pending.length&&!proposal.blockViolations?.length))return;
-    if(!confirm("Permitir excepcionalmente aulas avulsas ou blocos diferentes da composição preferencial para tentar completar a carga? Os conflitos e as demais restrições continuam proibidos."))return;
-    return planningAction("generate","relax");
-  }
   if(name==="generate"){
     const snapshot=structuredClone(state);
     try{validateCalendar(snapshot.days,snapshot.slots);}catch(error){planError=error.message;render();return;}
@@ -1543,7 +1538,7 @@ async function planningAction(name,value){
     await new Promise(r=>setTimeout(r,30));
     let lastProgress=0,lastStage="";
     try{
-      const result=await generatePlan(snapshot,{preserve:mode==="preserve",optimizeExisting:mode==="optimize",strictBlocks:value!=="relax",cancelled:()=>token!==planToken||session!==sessionSerial||serial!==loadSerial,onProgress:(placed,total,attempt,stage)=>{
+      const result=await generatePlan(snapshot,{preserve:mode==="preserve",optimizeExisting:mode==="optimize",cancelled:()=>token!==planToken||session!==sessionSerial||serial!==loadSerial,onProgress:(placed,total,attempt,stage)=>{
         if(token!==planToken)return;const now=performance.now();if(stage===lastStage&&now-lastProgress<120&&stage!=="done")return;lastStage=stage;lastProgress=now;progress={text:placed+"/"+total+" aulas • "+(stage==="repair"?"Realocando aulas pendentes":stage==="done"?"Validando proposta":stage==="refine"?"Refinando a distribuição e as janelas":"tentativa "+attempt)};if(current==="planning")render();
       }});
       if(token!==planToken||!result)return;
@@ -1557,11 +1552,11 @@ async function planningAction(name,value){
     const p=proposal,session=sessionSerial,serial=loadSerial,institutionId=activeInstitution.id;
     if(p.sourceFingerprint!==planningFingerprint(state)){resetPlanning();render();return toast("A grade mudou. Gere uma nova proposta.","error");}
     if(!p.allocated)return toast("Não há aulas alocadas para aplicar.","error");
-    const errors=hardIssues(state,p.lessons,state.curriculum,{requireCurriculum:true});
+    const errors=[...hardIssues(state,p.lessons,state.curriculum,{requireCurriculum:true}),...singleDayIssues(state,p.lessons)];
     if(errors.length)return toast("Proposta inválida: "+errors[0].message,"error");
     const blockCheck=blockStats(state,p.lessons,state.curriculum);
-    if(p.strictBlocks&&blockCheck.preferredMatched!==p.lessons.length)return toast("A proposta contém aulas fora dos blocos obrigatórios. Gere outra proposta ou autorize a flexibilidade.","error");
-    if(!confirm((p.complete?"Aplicar a proposta de "+p.allocated+" aulas?":"Aplicar proposta PARCIAL? Faltarão "+(p.total-p.allocated)+" aulas.")+(p.mode==="optimize"?" A otimização pode realocar aulas já existentes.":"")+(blockCheck.preferredMatched<p.lessons.length?" ATENÇÃO: a proposta contém "+(p.lessons.length-blockCheck.preferredMatched)+" aula(s) fora da composição preferencial.":"")+" Isso atualizará apenas o rascunho do período selecionado."))return;
+    if(blockCheck.preferredMatched!==p.lessons.length)return toast("Cada disciplina da turma deve ter toda a carga em um único bloco consecutivo no mesmo dia. Gere outra proposta.","error");
+    if(!confirm((p.complete?"Aplicar a proposta de "+p.allocated+" aulas?":"Aplicar proposta PARCIAL? Faltarão "+(p.total-p.allocated)+" aulas.")+(p.mode==="optimize"?" A otimização pode realocar aulas já existentes.":"")+" Isso atualizará apenas o rascunho do período selecionado."))return;
     try{
       // Detecta mudanças persistidas desde a geração; não substitui o controle de acesso do Firestore.
       const latest=await portal.schedule(institutionId,activePeriod?.id);
