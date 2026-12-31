@@ -6,8 +6,8 @@ import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./valid
 import { generatePlan, blockStats, intervalIssues, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=19.3";
 import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=19.3";
 import {renderConsultation,reportCSV,heading} from "./consultation.js?v=13";
-import {readTeacherFile,prepareImport,csvEncode,TEMPLATE_ROWS,HEADERS} from "./import-teachers.js?v=17";
-import {renderImport} from "./import-ui.js?v=17";
+import {readTeacherFile,prepareImport,csvEncode,importTemplate} from "./import-teachers.js?v=21";
+import {renderImport} from "./import-ui.js?v=21";
 import {renderSpaces,spaceFields,spaceAvailabilityFields} from "./spaces-ui.js?v=10";
 import {renderPublication,publicationProblems} from "./publication-ui.js?v=12";
 import {renderPeriods,renderHistory} from "./periods-ui.js?v=12";
@@ -292,7 +292,7 @@ function officialDraftChanged(){
  if(!draftUpdatedAt)return false;
  return published.seconds!==draftUpdatedAt.seconds||published.nanoseconds!==draftUpdatedAt.nanoseconds;
 }
-let consultationFilters={mode:"class",day:"",shift:""},teacherImportPreview=null,teacherImportLoading=false,teacherImportName="",importSerial=0;
+let consultationFilters={mode:"class",day:"",shift:""},teacherImportPreview=null,teacherImportLoading=false,teacherImportName="",importSerial=0,teacherImportMode="registry";
 function resetTeacherImport(){++importSerial;teacherImportPreview=null;teacherImportLoading=false;teacherImportName="";}
 let auditOpen=false,auditStatus="idle",auditRows=[],auditToken=0,maintenanceOpen=false;
 function resetAudit(){++auditToken;auditOpen=false;auditStatus="idle";auditRows=[];maintenanceOpen=false;}
@@ -1061,7 +1061,7 @@ function render() {
     (current==="planning"?renderPlanning(state,canEdit,proposal,progress,previewClass,planError):
     current==="consultation"?renderConsultation(state,activeInstitution.name+" — "+(activePeriod?.name||"")+" — RASCUNHO (não oficial)",consultationFilters,false,institutionLogo):
     current==="spaces"?renderSpaces(state,canEdit):
-    current==="teacherImport"?(canEdit?renderImport(teacherImportPreview,teacherImportLoading,teacherImportName):'<div class="notice">Importação restrita ao gestor institucional.</div>'):
+    current==="teacherImport"?(canEdit?renderImport(teacherImportPreview,teacherImportLoading,teacherImportName,teacherImportMode):'<div class="notice">Importação restrita ao gestor institucional.</div>'):
     renderView(current,state,validate(state),canEdit));
   if(current==="schedule"){const cl=state.classes.find(c=>c.id===state.selectedClassId)||state.classes[0];root.innerHTML=heading(activeInstitution.name+" — "+(activePeriod?.name||""),"RASCUNHO (não oficial)",cl?.name||"",institutionLogo,"schedule-print-heading")+root.innerHTML;}
   if(current==="official"&&activePeriod&&officialPublication?.status==="publicado"&&publicationConnection==="ready"){root.innerHTML='<div class="notice report-controls"><strong>Grade semanal oficial.</strong> Consulte as ocorrências, substituições e reposições por data. <button class="btn btn-light btn-small" data-daily="open">Alterações por data</button></div>'+root.innerHTML;}
@@ -1380,37 +1380,47 @@ async function removeRecord(type,id){
 function download(name,data,type){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 async function teacherImportAction(name){
   if(!canEdit||busy||!activeInstitution||current!=="teacherImport")return;
-  if(name==="template"){download("modelo-professores-saberia.xlsx",buildManagerWorkbook([{name:"Professores",rows:[HEADERS,HEADERS.map(()=>"")]}]),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");return;}
-  if(name==="templateCSV"){download("modelo-professores-saberia.csv",csvEncode([HEADERS,HEADERS.map(()=>"")]),"text/csv;charset=utf-8");return;}
-  if(name==="example"){download("exemplo-professores-saberia.xlsx",buildManagerWorkbook([{name:"Professores",rows:TEMPLATE_ROWS}]),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");return;}
-  if(name==="discard"){resetTeacherImport();render();return;}
   if(teacherImportLoading||progress)return;
+  if(name==="modeRegistry"||name==="modeAssignments"){
+    const chosen=name==="modeRegistry"?"registry":"assignments";
+    if(chosen!==teacherImportMode){teacherImportMode=chosen;resetTeacherImport();render();}
+    return;
+  }
+  const template=importTemplate(teacherImportMode),headers=template.headers;
+  if(name==="template"){download("modelo-professores-"+template.suffix+"-saberia.xlsx",buildManagerWorkbook([{name:"Professores",rows:[headers,headers.map(()=>"")]}]),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");return;}
+  if(name==="templateCSV"){download("modelo-professores-"+template.suffix+"-saberia.csv",csvEncode([headers,headers.map(()=>"")]),"text/csv;charset=utf-8");return;}
+  if(name==="example"){download("exemplo-professores-"+template.suffix+"-saberia.xlsx",buildManagerWorkbook([{name:"Professores",rows:template.example}]),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");return;}
+  if(name==="discard"){resetTeacherImport();render();return;}
   if(name==="preview"){
     const file=root.querySelector("#teacherFile")?.files?.[0];
     if(!file)return toast("Selecione uma planilha CSV ou XLSX.","error");
-    const snapshot=structuredClone(state),token=++importSerial,session=sessionSerial,serial=loadSerial;
+    const snapshot=structuredClone(state),token=++importSerial,session=sessionSerial,serial=loadSerial,mode=teacherImportMode;
     teacherImportPreview=null;teacherImportLoading=true;teacherImportName=file.name;render();
     try{
       const rows=await readTeacherFile(file);
       if(token!==importSerial||session!==sessionSerial||serial!==loadSerial)return;
-      const result=prepareImport(snapshot,rows);
+      const result=prepareImport(snapshot,rows,mode);
       if(planningFingerprint(snapshot)!==planningFingerprint(state))throw new Error("Os dados mudaram. Importe novamente.");
       teacherImportPreview={...result,sourceFingerprint:planningFingerprint(snapshot)};
-    }catch(error){if(token===importSerial)teacherImportPreview={errors:[error.message],warnings:[]};}
+    }catch(error){if(token===importSerial)teacherImportPreview={mode,errors:[error.message],warnings:[],summary:[],rows:[]};}
     finally{if(token===importSerial){teacherImportLoading=false;render();}}
     return;
   }
-  if(name==="apply"&&teacherImportPreview&&!teacherImportPreview.errors.length&&teacherImportPreview.state){
+  if(name==="apply"&&teacherImportPreview&&teacherImportPreview.mode===teacherImportMode&&!teacherImportPreview.errors.length&&teacherImportPreview.state){
     const p=teacherImportPreview,session=sessionSerial,serial=loadSerial,institutionId=activeInstitution.id;
     if(p.sourceFingerprint!==planningFingerprint(state)){resetTeacherImport();render();return toast("Os dados mudaram. Importe novamente.","error");}
-    if(!confirm("Confirmar a importação desta planilha no período selecionado? Os vínculos existentes não correspondentes e a grade salva serão mantidos."))return;
+    const registry=p.mode==="registry";
+    if(!confirm(registry?"Confirmar apenas o cadastro de professores no período selecionado? Nenhuma disciplina, turma, distribuição ou aula será alterada. Confira os avisos de homônimos antes de continuar.":"Confirmar a importação desta planilha com atribuições de aulas no período selecionado? Os vínculos não correspondentes e a grade salva serão mantidos."))return;
     teacherImportLoading=true;render();
     try{
       const latest=await portal.schedule(institutionId,activePeriod?.id);
       if(session!==sessionSerial||serial!==loadSerial||teacherImportPreview!==p)return;
       const remote={...defaults(),...(latest.exists()?latest.data().data:{})};
       if(planningFingerprint(remote)!==p.sourceFingerprint){resetTeacherImport();render();return toast("Os dados no Firestore mudaram. Reabra a instituição e importe novamente.","error");}
-      const saved=await commit(()=>{state={...state,teachers:p.state.teachers,subjects:p.state.subjects,curriculum:p.state.curriculum}},"Professores e distribuições importados.");
+      const saved=await commit(()=>{
+        if(registry)state={...state,teachers:p.state.teachers};
+        else state={...state,teachers:p.state.teachers,subjects:p.state.subjects,curriculum:p.state.curriculum};
+      },registry?"Professores cadastrados/atualizados. Atribuições preservadas.":"Professores e distribuições importados.");
       if(saved){current="teachers";render();}
     }catch(error){toast("Falha ao confirmar a importação: "+friendlyAuthError(error),"error");}
     finally{if(session===sessionSerial&&serial===loadSerial){teacherImportLoading=false;render();}}

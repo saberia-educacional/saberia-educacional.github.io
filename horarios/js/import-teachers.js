@@ -1,11 +1,23 @@
 // Importação local de planilhas — nenhum arquivo ou credencial é enviado
 // a serviços externos. O app grava apenas o resultado revisado, via commit.
-import {dayKey,SHIFT_LABELS,teacherLimit,teacherShifts,slotShift,eligible,hardIssues,lessonKey} from "./planner.js?v=10";
+import {dayKey,SHIFT_LABELS,teacherLimit,teacherShifts,slotShift,eligible,hardIssues,lessonKey,effectiveCurriculum} from "./planner.js?v=19.3";
 const norm=v=>String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/\s+/g," ");
 const clean=v=>String(v??"").trim();
 export const WEEK=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
 export const HEADERS=["Nome","Matrícula","Disciplina","Abreviatura da disciplina","Aulas semanais por turma","Turmas","Carga máxima docente",...SHIFT_LABELS,...WEEK];
 export const TEMPLATE_ROWS=[HEADERS,["Ana Martins","DOC001","Matemática","MAT","4","Turma A | Turma B","20","X","","","X","X","X","X","X","",""],["Ana Martins","DOC001","Estatística","EST","2","Turma A","20","X","","","X","X","X","X","X","",""],["Carlos Souza","DOC002","Português","PORT","3","Turma B","12","X","X","","X","","X","X","X","",""]];
+// Duas modalidades: cadastro docente sem atribuições e importação tradicional.
+export const IMPORT_MODES=["registry","assignments"];
+const ASSIGNMENT_COLUMNS=["Disciplina","Abreviatura da disciplina","Aulas semanais por turma","Turmas"];
+export const REGISTRY_HEADERS=HEADERS.filter(h=>!ASSIGNMENT_COLUMNS.includes(h));
+export const REGISTRY_TEMPLATE_ROWS=[REGISTRY_HEADERS,
+ ["Ana Martins","DOC001","20","X","","","X","X","X","X","X","",""],
+ ["Carlos Souza","DOC002","12","X","X","","X","","X","X","X","",""]];
+export function importTemplate(mode){
+ if(mode==="registry")return {headers:REGISTRY_HEADERS,example:REGISTRY_TEMPLATE_ROWS,suffix:"cadastro"};
+ if(mode==="assignments")return {headers:HEADERS,example:TEMPLATE_ROWS,suffix:"atribuicoes"};
+ throw Error("Selecione uma modalidade válida.");
+}
 export function csvEncode(rows){
  return "\uFEFF"+rows.map(r=>r.map(v=>{let t=String(v??"");if(/^[\t\r\n ]*[=+\-@]/.test(t))t="'"+t;return '"'+t.replaceAll('"','""')+'"';}).join(";")).join("\r\n");
 }
@@ -135,13 +147,14 @@ const aliases={
  "Matutino":["matutino","manha"],"Vespertino":["vespertino","tarde"],"Noturno":["noturno","noite"],
  ...Object.fromEntries(WEEK.map(d=>[d,[norm(d),norm(d)+"-feira",norm(d)+" feira"]]))
 };
-function parseRows(rows){
+function parseRows(rows,mode="assignments"){
+ const registry=mode==="registry";
  if(!rows.length)throw Error("A planilha está vazia.");
  const header=rows[0].map(norm),cols=new Map();
  for(const h of HEADERS){
   const positions=header.map((v,i)=>aliases[h].includes(v)?i:-1).filter(i=>i>=0);
   if(positions.length>1)throw Error("Coluna duplicada: "+h+".");
-  if(positions.length)cols.set(h,positions[0]);else if(!["Matrícula","Carga máxima docente","Abreviatura da disciplina"].includes(h))throw Error("Coluna obrigatória ausente: "+h+". Baixe o modelo.");
+  if(positions.length)cols.set(h,positions[0]);else if(!["Matrícula","Carga máxima docente","Abreviatura da disciplina",...(registry?ASSIGNMENT_COLUMNS:[])].includes(h))throw Error("Coluna obrigatória ausente: "+h+". Baixe o modelo.");
  }
  const results=[],errors=[];
  for(let index=1;index<rows.length;index++){
@@ -153,21 +166,93 @@ function parseRows(rows){
   const limitRaw=get("Carga máxima docente"),limit=limitRaw===""?null:Number(limitRaw);
   const checked=h=>{const v=norm(get(h));if(v!==""&&v!=="x")errors.push(at+h+" deve conter X ou ficar em branco.");return v==="x";};
   const shifts=SHIFT_LABELS.filter(checked),days=WEEK.filter(checked).map(dayKey);
-  if(!name||!subject||!classes.length)errors.push(at+"informe nome, disciplina e turmas.");
-  if(name.length>150||subject.length>150||registration.length>80||classes.some(c=>c.length>150))errors.push(at+"nome, matrícula, turma ou disciplina muito longo.");
-  if(code.length>30)errors.push(at+"abreviatura da disciplina deve conter até 30 caracteres.");
-  if(!/^\d+$/.test(rawLoad)||!Number.isInteger(load)||load<1||load>100)errors.push(at+"aulas semanais por turma deve ser inteiro de 1 a 100.");
+  if(!name)errors.push(at+"informe o nome do professor.");
+  if(!registry&&(!subject||!classes.length))errors.push(at+"informe disciplina e turmas (ou selecione Cadastro de professores se ainda não definiu as atribuições).");
+  if(name.length>150||registration.length>80||(!registry&&(subject.length>150||classes.some(c=>c.length>150))))errors.push(at+"nome, matrícula, turma ou disciplina muito longo.");
+  if(!registry&&code.length>30)errors.push(at+"abreviatura da disciplina deve conter até 30 caracteres.");
+  if(!registry&&(!/^\d+$/.test(rawLoad)||!Number.isInteger(load)||load<1||load>100))errors.push(at+"aulas semanais por turma deve ser inteiro de 1 a 100.");
   if(limitRaw!==""&&(!/^\d+$/.test(limitRaw)||!Number.isInteger(limit)||limit<0||limit>1000))errors.push(at+"carga máxima deve ser inteiro de 0 a 1000 ou vazia.");
   if(!shifts.length||!days.length)errors.push(at+"marque pelo menos um turno e um dia com X.");
-  results.push({line:index+1,name,registration,subject,code,classes,load,limit,shifts,days});
+  results.push({line:index+1,name,registration,subject,code,classes,load,limit,shifts,days,ignoredAssignments:registry&&ASSIGNMENT_COLUMNS.some(h=>get(h)!=="")});
  }
  if(!results.length)errors.push("Nenhuma linha de cadastro preenchida.");
  return {results,errors};
 }
 const COLORS=["#dce8ff","#d8f4ed","#f9e2b9","#f4d8e9","#e4dfff","#d6ecec","#f5e6b9","#efdce0"];
-export function prepareImport(s,rows){
+// A matrícula é o identificador primário. Homônimos com identificadores
+// distintos são mantidos separados e destacados na prévia, nunca mesclados.
+export function prepareRegistryImport(s,rows){
+ const {results,errors}=parseRows(rows,"registry"),warnings=[];
+ if(errors.length)return {mode:"registry",errors,warnings,summary:[],rows:[]};
+ const next=structuredClone(s);
+ const initial=new Map(s.teachers.map(t=>[t.id,t])),seen=new Map(),newIds=new Set();
+ const dates=r=>JSON.stringify([r.shifts,r.days]);
+ const ignored=results.filter(r=>r.ignoredAssignments).length;
+ if(ignored)warnings.push(ignored+" linha(s) contêm dados de disciplina, sigla, carga por turma ou turmas. Esses campos não serão importados nesta modalidade; nenhum vínculo de aula será criado ou alterado.");
+ for(const r of results){
+  const at="Linha "+r.line+": ",named=next.teachers.filter(t=>norm(t.name)===norm(r.name));
+  let matches=r.registration?next.teachers.filter(t=>norm(t.registration)===norm(r.registration)):[];
+  if(matches.length>1){errors.push(at+"matrícula duplicada nos cadastros; revise os registros.");continue;}
+  if(matches.length&&norm(matches[0].name)!==norm(r.name)){errors.push(at+"matrícula pertence a outro nome cadastrado.");continue;}
+  if(!matches.length){
+   if(!r.registration){
+    if(named.length>1){errors.push(at+"nome ambíguo; informe a matrícula do professor.");continue;}
+    matches=named;
+   }else if(named.length===1&&!clean(named[0].registration)){
+    // Completa um único cadastro legado sem matrícula.
+    matches=named;
+   }else if(named.length&&named.some(t=>!clean(t.registration))){
+    errors.push(at+"há homônimos sem identificação inequívoca; corrija as matrículas no cadastro antes de importar.");continue;
+   }else if(named.length){
+    warnings.push(at+r.name+" possui outro cadastro com matrícula diferente. Serão mantidos docentes separados por matrícula; confira se são pessoas distintas.");
+   }
+  }
+  let t=matches[0];
+  if(!t){
+   t={id:crypto.randomUUID(),name:r.name,registration:r.registration,workload:r.limit??"",shifts:r.shifts.join(", "),availableDays:r.days,unavailable:[]};
+   next.teachers.push(t);newIds.add(t.id);
+  }
+  const previous=seen.get(t.id);
+  if(previous){
+   if(dates(previous)!==dates(r)||(previous.limit!==null&&r.limit!==null&&previous.limit!==r.limit)||
+     (previous.registration&&r.registration&&norm(previous.registration)!==norm(r.registration))){
+    errors.push(at+"dados de disponibilidade, matrícula ou carga máxima incompatíveis com a linha "+previous.line+".");continue;
+   }
+   if(previous.limit===null&&r.limit!==null){previous.limit=r.limit;t.workload=r.limit;}
+   if(!previous.registration&&r.registration){previous.registration=r.registration;t.registration=r.registration;}
+   warnings.push(at+"mesmo docente da linha "+previous.line+"; cadastro consolidado sem duplicação.");
+   continue;
+  }
+  seen.set(t.id,{...r});
+  t.shifts=r.shifts.join(", ");t.availableDays=r.days;
+  if(r.limit!==null)t.workload=r.limit;
+  if(r.registration&&!t.registration)t.registration=r.registration;
+  if(!r.days.some(d=>next.days.some(x=>dayKey(x)===d)))warnings.push(at+"nenhum dia desse professor consta no calendário atual.");
+ }
+ const existingRows=effectiveCurriculum(next),planRows=[];
+ let inserted=0,updated=0,unchanged=0;
+ for(const [id,r] of seen){
+  const t=next.teachers.find(t=>t.id===id);
+  let change="Mantido";
+  if(newIds.has(id)){inserted++;change="Novo";}
+  else if(JSON.stringify(initial.get(id))!==JSON.stringify(t)){updated++;change="Atualizado";}
+  else unchanged++;
+  const total=existingRows.filter(x=>x.teacherId===id).reduce((a,x)=>a+Number(x.workload||0),0);
+  if(total>teacherLimit(t))warnings.push(t.name+": "+total+" aulas previstas excedem o limite semanal informado ("+teacherLimit(t)+").");
+  planRows.push({name:t.name,registration:t.registration||"",limit:t.workload??"",shifts:t.shifts,days:WEEK.filter(d=>r.days.includes(dayKey(d))).join(", "),change});
+ }
+ if(next.lessons.length&&hardIssues(next,next.lessons,existingRows,{requireCurriculum:true}).length)warnings.push("Há apontamentos nas aulas já alocadas considerando os novos cadastros. A grade será mantida; revise a disponibilidade e os horários após importar.");
+ if(new TextEncoder().encode(JSON.stringify(next)).length>800000)errors.push("Os dados resultantes excederiam o limite conservador de tamanho desta versão. Divida a importação.");
+ return {mode:"registry",errors:[...new Set(errors)],warnings:[...new Set(warnings)],
+  summary:[["Linhas preenchidas",results.length],["Professores novos",inserted],["Professores atualizados",updated],["Professores mantidos",unchanged]],
+  rows:planRows,...(!errors.length?{state:next}:{})};
+}
+export function prepareImport(s,rows,mode="assignments"){
+ if(mode==="registry")return prepareRegistryImport(s,rows);
+ if(mode!=="assignments")throw Error("Selecione uma modalidade válida.");
+
  const {results,errors}=parseRows(rows);const warnings=[];
- if(errors.length)return {errors,warnings,summary:[]};
+ if(errors.length)return {mode:"assignments",errors,warnings,summary:[],rows:[]};
  const next=structuredClone(s);next.curriculum=Array.isArray(next.curriculum)?next.curriculum:[];
  const teachers=new Map(),newTeachers=new Set(),changedTeachers=new Set(),newSubjects=new Set(),changedSubjects=new Set(),seenRows=new Map(),planRows=[];
  const unique=(arr,name)=>arr.filter(x=>norm(x.name)===norm(name));
@@ -202,6 +287,7 @@ export function prepareImport(s,rows){
    if(before!==JSON.stringify(t)&&!newTeachers.has(t.id))changedTeachers.add(t.id);
   }
   if(!r.days.some(d=>next.days.some(x=>dayKey(x)===d)))warnings.push(at+"nenhum dia desse professor consta no calendário atual.");
+  if(r.subject.includes(","))warnings.push(at+"o conteúdo de Disciplina será tratado como uma única disciplina. Se houver várias, use uma linha por disciplina.");
   let subjects=unique(next.subjects,r.subject);
   if(subjects.length>1){errors.push(at+"disciplinas homônimas. Revise o cadastro.");continue;}
   if(!subjects.length){const sub={id:crypto.randomUUID(),name:r.subject,code:r.code,workload:"",teacherId:"",color:COLORS[next.subjects.length%COLORS.length]};next.subjects.push(sub);newSubjects.add(sub.id);subjects=[sub];}
@@ -253,5 +339,5 @@ export function prepareImport(s,rows){
  if(new TextEncoder().encode(JSON.stringify(next)).length>800000)errors.push("Os dados resultantes excederiam o limite conservador de tamanho desta versão. Reduza o conjunto de cadastros antes de importar.");
  const summary=[["Professores novos",newTeachers.size],["Professores atualizados",changedTeachers.size],["Disciplinas novas",newSubjects.size],["Siglas preenchidas",changedSubjects.size],["Distribuições novas",inserted],["Distribuições atualizadas",updated],["Distribuições mantidas",unchanged]];
  for(const row of planRows)row.subjectCode=next.subjects.find(x=>norm(x.name)===norm(row.subject))?.code||"";
- return {errors:[...new Set(errors)],warnings:[...new Set(warnings)],summary,rows:planRows,state:next};
+ return {mode:"assignments",errors:[...new Set(errors)],warnings:[...new Set(warnings)],summary,rows:planRows,...(!errors.length?{state:next}:{})};
 }
