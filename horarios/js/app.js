@@ -1,13 +1,14 @@
+import {linkedSubjectIds,associationFields,associationSelection,unlinkDeletedSubject,subjectOptions,teacherOptions,refreshSubjectTeacherOptions} from "./teacher-subjects.js?v=22";
 import {draftVersion,auditKind,renderReports} from "./audit.js?v=20";
 import { defaults } from "./storage.js?v=10";
-import { renderView, slotRow } from "./views.js?v=12";
+import { renderView, slotRow } from "./views.js?v=22";
 import { bindSchedule } from "./schedule.js?v=10";
 import { validate, validateCalendar, remapCalendar, slotsOverlap } from "./validation.js?v=10";
 import { generatePlan, blockStats, intervalIssues, inspectCurriculum, legacyCurriculum, slotShift, teacherShifts, hardIssues, dayKey, spacesOf, SPACE_TYPES, SPACE_MODES, spaceLessonIssues, spaceRule, spaceRuleLabel } from "./planner.js?v=19.3";
 import { renderPlanning, distributionFields, availabilityFields } from "./planning-ui.js?v=19.3";
 import {renderConsultation,reportCSV,heading} from "./consultation.js?v=13";
-import {readTeacherFile,prepareImport,csvEncode,importTemplate} from "./import-teachers.js?v=21";
-import {renderImport} from "./import-ui.js?v=21";
+import {readTeacherFile,prepareImport,csvEncode,importTemplate} from "./import-teachers.js?v=22";
+import {renderImport} from "./import-ui.js?v=22";
 import {renderSpaces,spaceFields,spaceAvailabilityFields} from "./spaces-ui.js?v=10";
 import {renderPublication,publicationProblems} from "./publication-ui.js?v=12";
 import {renderPeriods,renderHistory} from "./periods-ui.js?v=12";
@@ -320,7 +321,7 @@ const planningFingerprint=s=>fingerprint(Object.fromEntries(["teachers","classes
 let sessionSerial = 0;
 const root = document.querySelector("#viewRoot");
 const dialog = document.querySelector("#editDialog");
-const titles = {calendar:"Calendário acadêmico",requests:"Solicitações docentes",daily:"Alterações pontuais",academic:"Vínculos acadêmicos",personal:"Meu horário",periods:"Períodos letivos",history:"Histórico de horários",official:"Horários oficiais",dashboard:"Painel geral",schedule:"Montar horários",consultation:"Consultas de horários",spaces:"Salas e laboratórios",teacherImport:"Importar professores",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
+const titles = {calendar:"Calendário acadêmico",requests:"Solicitações docentes",daily:"Alterações pontuais",academic:"Vínculos acadêmicos",personal:"Meu horário",periods:"Períodos letivos",history:"Histórico de horários",official:"Horários oficiais",dashboard:"Painel geral",schedule:"Montar horários",consultation:"Consultas de horários",spaces:"Salas e laboratórios",teacherImport:"Importar professores e disciplinas",planning:"Geração automática",teachers:"Professores",classes:"Turmas",subjects:"Disciplinas",settings:"Configurações",reports:"Relatórios e dados"};
 
 function toast(msg, kind="normal") {
   const el = document.createElement("div");
@@ -1218,7 +1219,7 @@ function openEditor(type,id=null) {
   const old=id?state[type].find(x=>x.id===id):{};
   if(!old)return toast("Registro não encontrado.","error");
   const configs={
-    teachers:[["name","Nome completo","text"],["registration","Matrícula/identificação","text"],["subjects","Disciplinas (separadas por vírgula)","text"],["workload","Carga horária semanal (aulas)","number"],["shifts","Turnos disponíveis (matutino, vespertino, noturno)","text"]],
+    teachers:[["name","Nome completo","text"],["registration","Matrícula/identificação","text"],["workload","Carga horária semanal (aulas)","number"],["shifts","Turnos disponíveis (matutino, vespertino, noturno)","text"]],
     classes:[["name","Identificação da turma","text"],["course","Curso","text"],["period","Série/período","text"],["shift","Turno","select","Matutino|Matutino;Vespertino|Vespertino;Noturno|Noturno"],["students","Quantidade de alunos","number"],["homeSpaceId","Sala base fixa (opcional)","select",spacesOf(state).filter(s=>s.type==="Sala de aula").map(s=>[s.id,s.name+" ("+s.capacity+" lugares)"+(s.active===false?" • inativa":"")])]],
     subjects:[["name","Nome da disciplina","text"],["code","Sigla","text"],["workload","Aulas semanais previstas","number"],["teacherId","Professor responsável","select",state.teachers.map(t=>[t.id,t.name])],["color","Cor de identificação","color"]]
   };
@@ -1228,7 +1229,14 @@ function openEditor(type,id=null) {
     const val=old[key]??(key==="color"?"#dce8ff":"");
     const input=kind==="select"?`<select name="${key}"><option value="">Selecione</option>${(Array.isArray(opts)?opts:(opts||"").split(";").filter(Boolean).map(o=>o.split("|"))).map(([v,l])=>{return `<option value="${escapeAttr(v)}" ${v===val?"selected":""}>${escapeHtml(l)}</option>`}).join("")}</select>`:`<input name="${key}" type="${kind}" value="${escapeAttr(val)}" ${kind==="number"?'min="0"':''} ${key==="name"?"required":""}>`;
     return `<div class="form-field"><label>${label}</label>${input}</div>`;
-  }).join("")+'</div>';
+  }).join("")+(type==="teachers"?associationFields(state,old):"")+'</div>';
+  if(type==="teachers"){
+    const fields=document.querySelector("#dialogFields"),search=fields.querySelector("#teacherSubjectSearch");
+    if(search)search.addEventListener("input",()=>{
+      const term=search.value.trim().toLocaleLowerCase("pt-BR");
+      fields.querySelectorAll("[data-teacher-subject-option]").forEach(label=>label.style.display=label.textContent.toLocaleLowerCase("pt-BR").includes(term)?"flex":"none");
+    });
+  }
   document.querySelector("#dialogError").hidden=true;
   if(!dialog.open)dialog.showModal();
 }
@@ -1237,9 +1245,9 @@ function openLesson(lesson=null,defaultsForCell={}) {
   if(!state.classes.length||!state.subjects.length||!state.teachers.length)return toast("Cadastre uma turma, um professor e uma disciplina antes de adicionar aula.","error");
   if(!state.days.length||!state.slots.some(x=>!x.break))return toast("Configure os dias e períodos de aula.","error");
   editing={type:"lesson",id:lesson?.id};
-  const teacherOpts=state.teachers.map(t=>`<option value="${escapeAttr(t.id)}" ${lesson?.teacherId===t.id?"selected":""}>${escapeHtml(t.name)}</option>`).join("");
+  const teacherOpts=teacherOptions(state,lesson?.subjectId||"",lesson?.teacherId||"");
   const classOpts=state.classes.map(t=>`<option value="${escapeAttr(t.id)}" ${(lesson?.classId||state.selectedClassId)===t.id?"selected":""}>${escapeHtml(t.name)}</option>`).join("");
-  const subjectOpts=state.subjects.map(t=>`<option value="${escapeAttr(t.id)}" ${lesson?.subjectId===t.id?"selected":""}>${escapeHtml(t.name)}</option>`).join("");
+  const subjectOpts=subjectOptions(state,lesson?.teacherId||"",lesson?.subjectId||"");
   const baseClass=state.classes.find(c=>c.id===(lesson?.classId||state.selectedClassId))||state.classes[0];
   const initialSpace=lesson?.spaceId??baseClass?.homeSpaceId??"";
   const spaceOpts='<option value="">Sem espaço atribuído</option>'+spacesOf(state).map(x=>`<option value="${escapeAttr(x.id)}" ${initialSpace===x.id?"selected":""}>${escapeHtml(x.name)} — ${escapeHtml(x.type)} (${escapeHtml(x.capacity)} lugares)${x.active===false?" · inativo":""}</option>`).join("");
@@ -1254,8 +1262,11 @@ function openLesson(lesson=null,defaultsForCell={}) {
    help.textContent="Exigência: "+spaceRuleLabel(state,c,r)+". A reserva será validada ao salvar.";
    if(rule.mode==="specific")sel.value=rule.spaceId;
   };
+  const lessonTeacher=fields.querySelector('[name="teacherId"]'),lessonSubject=fields.querySelector('[name="subjectId"]');
+  const refreshLessonOptions=()=>refreshSubjectTeacherOptions(state,lessonTeacher,lessonSubject);
+  lessonTeacher?.addEventListener("change",()=>{refreshLessonOptions();updateSpace();});
+  lessonSubject?.addEventListener("change",()=>{refreshLessonOptions();updateSpace();});
   fields.querySelector?.('[name="classId"]')?.addEventListener("change",updateSpace);
-  fields.querySelector?.('[name="subjectId"]')?.addEventListener("change",updateSpace);
   if(!lesson)updateSpace();
   document.querySelector("#dialogError").hidden=true;
   if(!dialog.open)dialog.showModal();
@@ -1265,7 +1276,7 @@ document.querySelector("#editForm").addEventListener("submit",async e=>{
   e.preventDefault();
   if(!editing||busy||!canEdit)return;
   const feedback=document.querySelector("#dialogError"); feedback.hidden=true;
-  const target={...editing},obj=Object.fromEntries(new FormData(e.target).entries());
+  const target={...editing},form=new FormData(e.target),obj=Object.fromEntries(form.entries());
   if(target.type==="space"||target.type==="spaceAvailability"){
     const confirmSpaceEdit=(id,changes)=>{
       if(!id)return true;
@@ -1329,6 +1340,10 @@ document.querySelector("#editForm").addEventListener("submit",async e=>{
     obj.name=obj.name.trim();
     for(const key of ["workload","students"])if(key in obj){obj[key]=obj[key]===""?"":Number(obj[key]);if(obj[key]!==""&&(!Number.isInteger(obj[key])||obj[key]<0)){feedback.textContent="Informe um número inteiro não negativo.";feedback.hidden=false;return;}}
     if(target.type==="teachers"&&teacherShifts(obj).invalid.length){feedback.textContent="Informe turnos válidos separados por vírgula: matutino, vespertino, noturno; deixe em branco para todos.";feedback.hidden=false;return;}
+    if(target.type==="teachers"){
+      try{obj.subjectIds=associationSelection(state,form);delete obj.associatedSubjectIds;}
+      catch(error){feedback.textContent=error.message;feedback.hidden=false;return;}
+    }
   }
   const key=target.type==="lesson"?"lessons":target.type;
   const saved=await commit(()=>{
@@ -1374,8 +1389,9 @@ async function removeRecord(type,id){
   if(!canEdit||busy)return;
   const key={teachers:"teacherId",classes:"classId",subjects:"subjectId"}[type];
   if(state.lessons.some(l=>l[key]===id)||(Array.isArray(state.curriculum)&&state.curriculum.some(r=>r[key]===id))||(type==="teachers"&&state.subjects.some(sub=>sub.teacherId===id)))return toast("Este cadastro está em uso. Remova ou altere as aulas, distribuições e disciplinas relacionadas antes de excluí-lo.","error");
-  if(!confirm("Excluir este registro?"))return;
-  await commit(()=>{state[type]=state[type].filter(x=>x.id!==id)},"Registro excluído.");
+  const associated=type==="subjects"?state.teachers.filter(t=>linkedSubjectIds(state,t).includes(id)).length:0;
+  if(!confirm(associated?"Excluir esta disciplina? "+associated+" associação(ões) docente(s) serão removidas. Nenhuma aula ou distribuição será alterada.":"Excluir este registro?"))return;
+  await commit(()=>{if(type==="subjects")unlinkDeletedSubject(state,id);state[type]=state[type].filter(x=>x.id!==id)},"Registro excluído.");
 }
 function download(name,data,type){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 async function teacherImportAction(name){
@@ -1410,7 +1426,7 @@ async function teacherImportAction(name){
     const p=teacherImportPreview,session=sessionSerial,serial=loadSerial,institutionId=activeInstitution.id;
     if(p.sourceFingerprint!==planningFingerprint(state)){resetTeacherImport();render();return toast("Os dados mudaram. Importe novamente.","error");}
     const registry=p.mode==="registry";
-    if(!confirm(registry?"Confirmar apenas o cadastro de professores no período selecionado? Nenhuma disciplina, turma, distribuição ou aula será alterada. Confira os avisos de homônimos antes de continuar.":"Confirmar a importação desta planilha com atribuições de aulas no período selecionado? Os vínculos não correspondentes e a grade salva serão mantidos."))return;
+    if(!confirm(registry?"Confirmar o cadastro de professores e disciplinas no período selecionado? Serão adicionadas associações, sem modificar turmas, distribuições ou aulas. Confira os avisos e a lista de disciplinas antes de continuar.":"Confirmar a importação desta planilha com atribuições de aulas no período selecionado? Os vínculos não correspondentes e a grade salva serão mantidos."))return;
     teacherImportLoading=true;render();
     try{
       const latest=await portal.schedule(institutionId,activePeriod?.id);
@@ -1418,9 +1434,9 @@ async function teacherImportAction(name){
       const remote={...defaults(),...(latest.exists()?latest.data().data:{})};
       if(planningFingerprint(remote)!==p.sourceFingerprint){resetTeacherImport();render();return toast("Os dados no Firestore mudaram. Reabra a instituição e importe novamente.","error");}
       const saved=await commit(()=>{
-        if(registry)state={...state,teachers:p.state.teachers};
+        if(registry)state={...state,teachers:p.state.teachers,subjects:p.state.subjects};
         else state={...state,teachers:p.state.teachers,subjects:p.state.subjects,curriculum:p.state.curriculum};
-      },registry?"Professores cadastrados/atualizados. Atribuições preservadas.":"Professores e distribuições importados.");
+      },registry?"Professores e disciplinas cadastrados/atualizados. Atribuições preservadas.":"Professores e distribuições importados.");
       if(saved){current="teachers";render();}
     }catch(error){toast("Falha ao confirmar a importação: "+friendlyAuthError(error),"error");}
     finally{if(session===sessionSerial&&serial===loadSerial){teacherImportLoading=false;render();}}
@@ -1472,13 +1488,19 @@ function openDistribution(index=null){
   if(!dialog.open)dialog.showModal();
   const spaceMode=document.querySelector("#dist-space-mode"),picker=document.querySelector("#dist-space-picker"),spaceSelect=document.querySelector("#dist-space");
   if(spaceMode&&picker&&spaceSelect)spaceMode.onchange=()=>{const show=spaceMode.value==="specific";picker.hidden=!show;spaceSelect.disabled=!show;spaceSelect.required=show;};
-  const subject=document.querySelector("#dist-subject");
-  if(subject&&index===null)subject.onchange=()=>{
-    const sub=state.subjects.find(x=>x.id===subject.value);if(!sub)return;
-    const t=document.querySelector("#dist-teacher"),count=document.querySelector("#dist-count");
-    if(t&&!t.value)t.value=sub.teacherId||"";
-    if(count&&!count.value&&Number(sub.workload)>0)count.value=sub.workload;
-  };
+  const subject=document.querySelector("#dist-subject"),teacher=document.querySelector("#dist-teacher");
+  const refresh=()=>refreshSubjectTeacherOptions(state,teacher,subject);
+  if(teacher)teacher.addEventListener("change",refresh);
+  if(subject)subject.addEventListener("change",()=>{
+    const sub=state.subjects.find(x=>x.id===subject.value);
+    if(index===null&&sub){
+      const count=document.querySelector("#dist-count");
+      if(teacher&&!teacher.value&&state.teachers.some(t=>t.id===sub.teacherId))teacher.value=sub.teacherId;
+      if(count&&!count.value&&Number(sub.workload)>0)count.value=sub.workload;
+    }
+    refresh();
+  });
+  refresh();
 }
 function openAvailability(id){
   if(!canEdit||busy||progress)return;
