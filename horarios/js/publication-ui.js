@@ -1,4 +1,4 @@
-import {validate,validateCalendar} from "./validation.js?v=23.2";
+import {validate,validateCalendar} from "./validation.js?v=23.3";
 import {renderConsultation} from "./consultation.js?v=12";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export function publicationProblems(s){
@@ -22,7 +22,7 @@ export function renderPublication(s,inst,manager,p,connection,period,filters,cha
    p?.status==="retirado"?`<div class="notice">O horário oficial foi retirado. ${manager?"Última revisão: "+esc(p.revision)+".":""}</div>`:'<div class="notice">Nenhum horário oficial publicado para esta instituição.</div>';
  const controls=manager?`<div class="page-intro"><div><h2>Publicação institucional</h2><p>O rascunho e a versão oficial são independentes. A publicação disponibiliza a grade aos membros ativos da instituição.</p></div></div>
  <div class="toolbar"><span><strong>Período letivo:</strong> ${esc(period)}</span><button class="btn btn-primary" data-pub="publish" ${!ready||problems.length?"disabled":""}>${live?"Publicar nova revisão":p?.revision?"Republicar horário":"Publicar horário oficial"}</button>${live?'<button class="btn btn-danger" data-pub="withdraw">Retirar publicação</button>':""}<button class="btn btn-light" data-pub="refresh">Recarregar</button></div>
- ${problems.length?`<div class="notice"><strong>Publicação bloqueada: ${problems.length} pendência(s).</strong><ul>${problems.slice(0,12).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>${problems.length>12?"Outras pendências podem ser consultadas no painel e na geração automática.":""}</div>`:'<div class="notice">Rascunho aprovado na verificação de conflitos e cargas previstas. Confira a grade antes de publicar.</div>'}`:
+ ${problems.length?`<div class="notice"><strong>Publicação bloqueada: ${problems.length} pendência(s).</strong><ul>${problems.slice(0,12).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>${problems.length>12?"Outras pendências podem ser consultadas no painel e na geração automática.":""}</div>`:'<div class="notice">Rascunho aprovado na verificação de conflitos e cargas previstas. A edição manual não está sujeita às regras de agrupamento da geração automática. Confira a grade antes de publicar.</div>'}`:
  '<div class="page-intro"><div><h2>Horários oficiais</h2><p>Consulte somente o horário publicado pela administração da instituição.</p></div><button class="btn btn-light" data-pub="refresh">Atualizar</button></div>';
  return `<div class="report-controls">${controls}${meta}</div>`+(live?renderConsultation(p.data,`${inst} — Horário oficial • ${p.period} • Rev. ${p.revision}`,filters,true,logo):'');
 }

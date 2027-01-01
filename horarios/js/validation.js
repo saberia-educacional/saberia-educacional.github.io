@@ -1,11 +1,12 @@
-import { hardIssues, inspectCurriculum, lessonKey, shiftName, slotShift, singleDayIssues } from "./planner.js?v=23.2";
+import { hardIssues, inspectCurriculum, lessonKey, shiftName, slotShift } from "./planner.js?v=23.2";
 export function validate(s){
  const explicit=Array.isArray(s.curriculum);
  const rows=explicit?s.curriculum:[];
  const issues=hardIssues(s,s.lessons,rows,{requireCurriculum:explicit});
  if(!explicit&&s.classes.length&&s.subjects.length)issues.push({id:null,message:"Defina a distribuição por turma em Geração automática para conferir as cargas previstas."});
  if(explicit){
-   issues.push(...singleDayIssues(s,s.lessons));
+   // Agrupamentos e combinações são exclusivos da geração automática.
+   // A edição manual e publicação validam somente restrições acadêmicas e conflitos.
    for(const message of inspectCurriculum(s,rows))issues.push({id:null,message});
    const count=new Map();for(const l of s.lessons){const k=lessonKey(l.classId,l.subjectId,l.teacherId);count.set(k,(count.get(k)||0)+1);}
    for(const r of rows){

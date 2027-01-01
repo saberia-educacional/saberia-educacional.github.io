@@ -1,7 +1,7 @@
 // V16 — indicadores derivados exclusivamente dos dados do período selecionado.
 // Não escreve no Firestore e distingue rascunho semanal de ocorrências oficiais.
 import {available,shiftName,slotShift,SHIFT_LABELS,teacherLimit,lessonKey,inspectCurriculum} from "./planner.js?v=10";
-import {validate} from "./validation.js?v=23.2";
+import {validate} from "./validation.js?v=23.3";
 import {activeEvents,eventInfo} from "./daily.js?v=17";
 import {heading} from "./consultation.js?v=13";
 
