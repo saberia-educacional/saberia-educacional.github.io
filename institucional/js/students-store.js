@@ -33,8 +33,13 @@ export function createAcademicStudentsStore({db,sdk,auth,requireManagedContext,r
  async function saveStudent(expected,row){
   // Deterministic IDs + a transaction prevent concurrent re-imports creating
   // two students with the same email or two classes in the same period.
-  const c=await context(expected),email=cleanEmail(row.email),name=String(row.name||'').trim(),e=row.enrollment;
-  if(!validEmail(email)||email.includes('/')||email===cleanEmail(c.email)||!name||name.length>200||!e)throw Error('Cadastro inválido.');
+  const c=await context(expected),email=cleanEmail(row.email),name=String(row.name||'').trim(),input=row.enrollment;
+  if(!validEmail(email)||email.includes('/')||email===cleanEmail(c.email)||!name||name.length>200||!input)throw Error('Cadastro inválido.');
+  // Registro Acadêmico chama a ponte de outro iframe. O SDK do Firestore
+  // rejeita objetos de outro contexto JS. Reconstrua somente os campos
+  // conhecidos aqui, no mesmo contexto do SDK, antes de abrir a transação.
+  const e={periodId:input.periodId,periodName:input.periodName,classId:input.classId,className:input.className,classIndex:input.classIndex};
+  if(![e.periodId,e.periodName,e.classId,e.className].every(v=>typeof v==='string'&&v.trim())||!Number.isInteger(e.classIndex)||e.classIndex<0)throw Error('Período ou turma inválidos. Atualize o cadastro e selecione novamente.');
   const s=await studentId(email),mref=master(c.i,s),eref=enrollment(c.i,e.periodId,s);
   const active=await getDocsFromServer(query(collection(db,'institution_memberships'),where('institutionId','==',c.i),where('userEmail','==',email)));
   assert(c);
@@ -50,7 +55,10 @@ export function createAcademicStudentsStore({db,sdk,auth,requireManagedContext,r
   });}catch(err){
    if(err.code==='permission-denied')throw Error('Firestore recusou o cadastro ou o vínculo acadêmico (EA-01). Confira as regras e a turma.');
    if(err.duplicate||!err.code)throw err;
-   throw Error('Gravação não confirmada (EA-02). Atualize a lista antes de repetir; o identificador impede duplicidades.');
+   const code=typeof err.code==='string'&&/^[a-z0-9-]{1,50}$/.test(err.code)?err.code:'desconhecido';
+   // Não expor o conteúdo do cadastro nem e-mails em diagnósticos.
+   console.warn('SABERIA cadastro acadêmico EA-02:',code);
+   throw Error('Gravação não confirmada (EA-02: '+code+'). Atualize a lista antes de repetir; o identificador impede duplicidades.');
   }
  }
  async function associateAccount(expected,s,p){
