@@ -1,4 +1,4 @@
-import {roots,flatPartial,flatFull,MAX_DOCUMENTS,MAX_BACKUP_BYTES,segments,actual,allowedDocument,field,baseName,backup,count,validateBackup,remaining,deletionBatches,safeId,safeOperation,encodeBackup,sha256,pathAllowed} from './reset-model.js?v=1.0.3';
+import {roots,flatPartial,flatFull,MAX_DOCUMENTS,MAX_BACKUP_BYTES,segments,actual,allowedDocument,field,baseName,backup,count,validateBackup,remaining,deletionBatches,safeId,safeOperation,encodeBackup,sha256,pathAllowed} from './reset-model.js?v=1.1-ra';
 export function createResetStore({auth,db,sdk,adminSession,projectId,fetcher=globalThis.fetch,active=()=>true}){
  const {doc,collection,query,where,orderBy,limit,getDocFromServer,getDocsFromServer,runTransaction,serverTimestamp,deleteField,updateDoc}=sdk;
  const uid=auth.currentUser?.uid;

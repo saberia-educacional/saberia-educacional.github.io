@@ -139,6 +139,8 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 
 
 /* Módulo integrado: a página principal conserva a sessão Firebase ativa. */
+#registro-host{position:fixed;inset:0;z-index:10001;display:flex;background:#f3f6fa}
+#registro-host iframe{width:100%;height:100%;border:0;display:block}
 #professor-host{position:fixed;inset:0;z-index:10001;display:flex;background:#f3f6fa}
 #professor-host iframe{width:100%;height:100%;border:0;display:block}
 #conselho-host{position:fixed;inset:0;z-index:10001;display:flex;background:#f4f6fa}
@@ -236,7 +238,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
 </div></section>
 <div class="container"><div class="stats"><div class="stat"><strong>12</strong><span>ambientes integrados</span></div><div class="stat"><strong>1</strong><span>ecossistema conectado</span></div><div class="stat"><strong>Todos</strong><span>os públicos da educação</span></div><div class="stat"><strong>∞</strong><span>possibilidades de aprender</span></div></div></div>
 
-<section class="section" id="solucoes"><div class="container"><div class="section-head"><div class="kicker">O ecossistema SABERIA</div><h2>Onze ambientes. Um universo de possibilidades.</h2><p>Ferramentas e serviços que se complementam para apoiar a jornada de quem ensina, aprende, pesquisa, empreende e transforma a educação.</p></div>
+<section class="section" id="solucoes"><div class="container"><div class="section-head"><div class="kicker">O ecossistema SABERIA</div><h2>Quatorze ambientes. Um universo de possibilidades.</h2><p>Ferramentas e serviços que se complementam para apoiar a jornada de quem ensina, aprende, pesquisa, empreende e transforma a educação.</p></div>
 <div class="grid">
  <article class="service"><div class="service-top"><div class="service-icon blue">🧑‍🏫</div><span class="service-tag">ENSINO</span></div><h3>Professor Digital</h3><p>Planeje aulas, organize turmas, crie atividades, acompanhe o desenvolvimento dos estudantes e produza materiais didáticos.</p><button onclick="openService('professor')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon green">✧</div><span class="service-tag">INTELIGÊNCIA ARTIFICIAL</span></div><h3>IA Educacional</h3><p>Assistentes para apoiar planejamento, explicações, adaptação de conteúdos, criação de questões e ideias pedagógicas.</p><button onclick="openService('ia')">Explorar ambiente →</button></article>
@@ -245,6 +247,8 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
  <article class="service"><div class="service-top"><div class="service-icon yellow">✓</div><span class="service-tag">AVALIAÇÃO</span></div><h3>Avalia+</h3><p>Elabore avaliações, bancos de questões, simulados, gabaritos e relatórios para acompanhar aprendizagens.</p><button onclick="openService('avalia')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon purple">♧</div><span class="service-tag">ACESSIBILIDADE</span></div><h3>Educação Inclusiva</h3><p>Recursos, orientações e estratégias para acessibilidade, desenho universal, adaptações e apoio às diferenças.</p><button onclick="openService('inclusao')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon yellow">🎮</div><span class="service-tag">APRENDER BRINCANDO</span></div><h3>Laboratório de Jogos</h3><p>Jogos educativos, desafios interativos e experiências lúdicas para desenvolver habilidades e conceitos.</p><button onclick="openService('jogos')">Explorar ambiente →</button></article>
+ <article class="service"><div class="service-top"><div class="service-icon teal">🎓</div><span class="service-tag">GESTÃO ACADÊMICA</span></div><h3>Registro Acadêmico</h3><p>Organize cursos, matrículas, diários de classe, resultados, históricos e documentos acadêmicos.</p><button onclick="openRegistroEntry()">Acessar Registro Acadêmico →</button></article>
+ <article class="service"><div class="service-top"><div class="service-icon green">＄</div><span class="service-tag">GESTÃO FINANCEIRA</span></div><h3>Gestão Financeira</h3><p>Mensalidades, contratos, cobranças e controle financeiro institucional.</p><button onclick="openService('financeiro')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon teal">🏫</div><span class="service-tag">GESTÃO</span></div><h3>Escola Conectada</h3><p>Ambiente institucional para comunicação, organização pedagógica, projetos, equipes e acompanhamento escolar.</p><button onclick="openService('escola')">Explorar ambiente →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon teal">◷</div><span class="service-tag">GESTÃO</span></div><h3>Saberia Horários</h3><p>Organize cadastros acadêmicos, monte grades e consulte horários da sua instituição.</p><button onclick="openHorariosEntry()">Acessar horários →</button></article>
  <article class="service"><div class="service-top"><div class="service-icon teal">▤</div><span class="service-tag">GESTÃO PEDAGÓGICA</span></div><h3>Conselho de Classe</h3><p>Planeje, conduza e acompanhe os conselhos de classe e suas intervenções pedagógicas.</p><button onclick="openConselhoEntry()">Acessar Conselho →</button></article>
@@ -306,6 +310,7 @@ html.app-dashboard-open,body.app-dashboard-open{height:100%!important;overflow:h
     <button onclick="openAppModule('horarios')">◷ &nbsp; Saberia Horários</button>
     <button onclick="openAppModule('avalia')">✓ &nbsp; Avalia +</button>
     <button onclick="openAppModule('conselho')">▤ &nbsp; Conselho de Classe</button>
+    <button onclick="openAppModule('registro')">▣ &nbsp; Registro Acadêmico</button>
    </nav>
    <div class="app-side-bottom"><button onclick="showPublicSite()">↗ Ver site público</button><button onclick="firebaseLogout()">⇥ Sair da conta</button></div>
   </aside>
@@ -327,7 +332,8 @@ import { getFirestore, doc, setDoc, deleteDoc, getDoc, collection, getDocs, upda
 import {managerDesignation,ownMembership,institutionModes,institutionalRoleLabel,changeManagerTeachingRole} from "./institucional/js/profile-modes.js?v=1.0";
 import {createConselho} from "./conselho/js/bridge.js?v=8.5";
 import {createProfessor} from "./professor/js/bridge.js?v=1.1";
-import {mountInstitutionReset} from "./institucional/js/reset-ui.js?v=1.0.3";
+import {mountInstitutionReset} from "./institucional/js/reset-ui.js?v=1.1-ra";
+import {createRegistro} from "./registro/js/bridge.js?v=9.0";
 import {createAvalia} from "./avalia/js/bridge.js?v=5.5";
 import {mountAcademicStudents} from "./institucional/js/students-ui.js?v=5.3.2";
 import {createAcademicStudentsStore} from "./institucional/js/students-store.js?v=5.3.2";
@@ -363,7 +369,7 @@ let managerInstitution=null,managerMembers=[];
  function preferredInstitutionMode(id){
   return institutionModeChoice&&institutionModeChoice.uid===auth.currentUser?.uid&&institutionModeChoice.institutionId===id&&institutionModeChoice.mode==='professor'?'professor':'gestor';
  }
- function closeInstitutionModules(){closeHorarios();avalia.close();conselho.close();professor.close();}
+ function closeInstitutionModules(){registro.close();closeHorarios();avalia.close();conselho.close();professor.close();}
  async function switchInstitutionMode(id,mode){
   if(!approvedSession()||adminSession()||!['gestor','professor'].includes(mode))throw Error('Perfil institucional indisponível.');
   const uid=auth.currentUser.uid;
@@ -408,7 +414,7 @@ let managerInstitution=null,managerMembers=[];
   }catch(error){console.error(error);toast(error.message||'Não foi possível atualizar o perfil docente.');}
  };
 function clearAccessContext(){
- institutionModeChoice=null;professor.close();conselho.close();avalia.close();resetNotifications();resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
+ institutionModeChoice=null;registro.close();professor.close();conselho.close();avalia.close();resetNotifications();resetDashboardBranding();++profileBrandToken; currentProfile=null;currentProfileUid=null;managerInstitution=null;managerMembers=[];
  window.adminUsersCache=[];window.saberiaInstitutions=[];window.saberiaApprovedUsers=[];
  window.saberiaInstitutionMemberships=[];window.saberiaAllUsers=[];window.saberiaManagerScopes=[];
  const nav=document.getElementById('admin-nav');if(nav)nav.style.display='none';
@@ -578,6 +584,13 @@ let pendingModule=new URLSearchParams(window.location.search).get('modulo');
 let pendingAvalia=pendingModule==='avalia';
 let pendingConselho=pendingModule==='conselho';
 let pendingProfessor=pendingModule==='professor';
+let pendingRegistro=pendingModule==='registro';
+const registro=createRegistro({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot,orderBy,limit},approvedSession,preferredInstitution:()=>dashboardBrandId,preferredMode:preferredInstitutionMode,back:()=>showAppHome(),logout:()=>window.firebaseLogout(),openModule:k=>k==='gestao'?window.loadInstitutionManagerPanel():openAppModule(k)});
+window.getSaberiaRegistroSession=requester=>registro.connect(requester);
+function clearRegistroIntent(){pendingRegistro=false;const url=new URL(window.location.href);if(url.searchParams.get('modulo')==='registro'){url.searchParams.delete('modulo');history.replaceState(null,'',url);}}
+function openRegistro(){if(!approvedSession())return false;professor.close();clearProfessorIntent();conselho.close();clearConselhoIntent();avalia.close();clearAvaliaIntent();closeHorarios();clearHorariosIntent();clearRegistroIntent();return registro.open();}
+window.openRegistroEntry=function(){pendingRegistro=true;if(approvedSession()){if(!document.getElementById('app-dashboard').classList.contains('active'))renderDashboard(auth.currentUser,currentProfile);return openRegistro();}toast('Entre com uma conta aprovada para acessar o Registro Acadêmico.');openModal('login');};
+
 const professor=createProfessor({auth,db,sdk:{doc,collection,query,where,getDocFromServer,getDocsFromServer,setDoc,updateDoc,serverTimestamp,runTransaction,onSnapshot,orderBy,limit},approvedSession,preferredInstitution:()=>dashboardBrandId,preferredMode:preferredInstitutionMode,back:()=>showAppHome(),logout:()=>window.firebaseLogout(),openModule:k=>openAppModule(k)});
 window.getSaberiaProfessorSession=requester=>professor.connect(requester);
 function clearProfessorIntent(){
@@ -586,6 +599,7 @@ function clearProfessorIntent(){
 }
 function openProfessor(){
  if(!approvedSession())return false;
+ registro.close();clearRegistroIntent();
  conselho.close();clearConselhoIntent();avalia.close();clearAvaliaIntent();closeHorarios();clearHorariosIntent();clearProfessorIntent();return professor.open();
 }
 window.openProfessorEntry=function(){
@@ -607,6 +621,7 @@ function clearConselhoIntent(){
 }
 function openConselho(){
  if(!approvedSession())return false;
+ registro.close();clearRegistroIntent();
  professor.close();clearProfessorIntent();closeHorarios();avalia.close();clearAvaliaIntent();clearHorariosIntent();clearConselhoIntent();return conselho.open();
 }
 window.openConselhoEntry=function(){
@@ -627,6 +642,7 @@ function clearAvaliaIntent(){
 }
 function openAvalia(){
  if(!approvedSession())return false;
+ registro.close();clearRegistroIntent();
  professor.close();clearProfessorIntent();conselho.close();clearConselhoIntent();closeHorarios();clearHorariosIntent();clearAvaliaIntent();return avalia.open();
 }
 window.openAvaliaEntry=function(){
@@ -673,6 +689,7 @@ function closeHorarios(){
 }
 function openHorarios(view=pendingHorariosView,context=null){
  if(!approvedSession())return false;
+ registro.close();clearRegistroIntent();
  professor.close();clearProfessorIntent();conselho.close();clearConselhoIntent();avalia.close();clearAvaliaIntent();
  const shared=pendingHorariosShare,personal=view==="personal",requested=shared?"shared":["personal","requests","daily"].includes(view)?view:"";
  clearHorariosIntent(!!shared);
@@ -1394,7 +1411,7 @@ window.firebaseResetPassword=async function(){
  try{await sendPasswordResetEmail(auth,email);authMessage('Enviamos um link de recuperação para seu e-mail. Verifique também a caixa de spam.');}
  catch(error){authMessage(friendlyAuthError(error),true);}
 };
-window.firebaseLogout=async function(){try{professor.close();clearProfessorIntent();conselho.close();clearConselhoIntent();closeHorarios();clearHorariosIntent();avalia.close();clearAvaliaIntent();clearAccessContext();++authEpoch;await signOut(auth);document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');closeModal();toast('Você saiu da sua conta.');}catch(error){toast(friendlyAuthError(error));}};
+window.firebaseLogout=async function(){try{registro.close();clearRegistroIntent();professor.close();clearProfessorIntent();conselho.close();clearConselhoIntent();closeHorarios();clearHorariosIntent();avalia.close();clearAvaliaIntent();clearAccessContext();++authEpoch;await signOut(auth);document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');closeModal();toast('Você saiu da sua conta.');}catch(error){toast(friendlyAuthError(error));}};
 function jsValue(value){return escapeHtml(JSON.stringify(String(value)));}
 function escapeHtml(value=''){return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function renderAccount(user,profile){
@@ -1578,6 +1595,7 @@ function renderDashboard(user,profile){
  if(pendingHorarios)openHorarios();
  else if(pendingAvalia)openAvalia();
  else if(pendingConselho)openConselho();
+ else if(pendingRegistro)openRegistro();
  else if(pendingProfessor)openProfessor();
 }
 function appHomeMarkup(){
@@ -1589,13 +1607,14 @@ function appHomeMarkup(){
  ${admin?`<h2 class="app-section-title">Gestão da plataforma</h2><div class="app-panel"><strong style="color:#173d69">Administração geral</strong><p style="font-size:13px;color:#64748b">Acesse a área administrativa para acompanhar a estrutura e preparar a gestão de usuários, instituições e módulos.</p><button class="app-action" onclick="showAdminPanel()">Abrir administração →</button></div>`:''}`;
 }
 function moduleCards(){
- const list=[['professor','🧑‍🏫','Professor Digital','Planejamento, diário, recursos e acompanhamento pedagógico.'],['ia','✧','IA Educacional','Assistência inteligente para ensinar e aprender.'],['biblioteca','📚','Biblioteca Digital','Acervo, pesquisa e compartilhamento.'],['academia','🎓','Academia SABERIA','Cursos e trilhas formativas.'],['avalia','✓','Avalia+','Avaliações, questões e resultados.'],['inclusao','♧','Educação Inclusiva','Acessibilidade e estratégias inclusivas.'],['jogos','🎮','Laboratório de Jogos','Aprendizagem lúdica e interativa.'],['escola','🏫','Escola Conectada','Gestão e comunicação institucional.'],['marketplace','🛍️','Marketplace Educacional','Materiais, cursos e serviços.'],['comunidade','🤝','Comunidade SABERIA','Conexões e projetos colaborativos.'],['horarios','◷','Saberia Horários','Cadastros acadêmicos, montagem e consulta dos horários institucionais.'],['conselho','▤','Conselho de Classe','Configurações institucionais e acompanhamento pedagógico.']];
+ const list=[['professor','🧑‍🏫','Professor Digital','Planejamento, diário, recursos e acompanhamento pedagógico.'],['registro','🎓','Registro Acadêmico','Cursos, matrículas, diários, resultados e históricos.'],['financeiro','＄','Gestão Financeira','Mensalidades e gestão financeira institucional.'],['ia','✧','IA Educacional','Assistência inteligente para ensinar e aprender.'],['biblioteca','📚','Biblioteca Digital','Acervo, pesquisa e compartilhamento.'],['academia','🎓','Academia SABERIA','Cursos e trilhas formativas.'],['avalia','✓','Avalia+','Avaliações, questões e resultados.'],['inclusao','♧','Educação Inclusiva','Acessibilidade e estratégias inclusivas.'],['jogos','🎮','Laboratório de Jogos','Aprendizagem lúdica e interativa.'],['escola','🏫','Escola Conectada','Gestão e comunicação institucional.'],['marketplace','🛍️','Marketplace Educacional','Materiais, cursos e serviços.'],['comunidade','🤝','Comunidade SABERIA','Conexões e projetos colaborativos.'],['horarios','◷','Saberia Horários','Cadastros acadêmicos, montagem e consulta dos horários institucionais.'],['conselho','▤','Conselho de Classe','Configurações institucionais e acompanhamento pedagógico.']];
  return list.map(x=>`<button class="app-module" onclick="openAppModule('${x[0]}')"><div class="ico">${x[1]}</div><strong>${x[2]}</strong><span>${x[3]}</span></button>`).join('');
 }
 function showAppHome(){document.getElementById('app-page-title').textContent='Visão geral';document.getElementById('app-view').innerHTML=appHomeMarkup();setActiveNav(0)}
 function showAppModules(){document.getElementById('app-page-title').textContent='Meus ambientes';document.getElementById('app-view').innerHTML=`<p style="color:#64748b;font-size:13px">Selecione um dos ambientes para conhecer seus recursos e a proposta de utilização.</p><div class="app-modules">${moduleCards()}</div>`;setActiveNav(1)}
 function setActiveNav(index){document.querySelectorAll('.app-nav button').forEach((b,i)=>b.classList.toggle('active',i===index))}
 function openAppModule(id){
+ if(id==='registro'){window.openRegistroEntry();return;}
  if(id==='professor'){window.openProfessorEntry();return;}
  if(id==='conselho'){window.openConselhoEntry();return;}
  if(id==='avalia'){window.openAvaliaEntry();return;}
@@ -2171,7 +2190,7 @@ window.deactivateInstitutionMembership=async function(id){
  catch(error){console.error('Erro ao encerrar vínculo:',error);toast('Não foi possível encerrar o vínculo. Confira as regras do Firestore.');}
 };
 
-function showPublicSite(){professor.close();clearProfessorIntent();conselho.close();clearConselhoIntent();closeHorarios();avalia.close();clearAvaliaIntent();resetNotifications();document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');window.scrollTo({top:0,behavior:'smooth'});}
+function showPublicSite(){registro.close();clearRegistroIntent();professor.close();clearProfessorIntent();conselho.close();clearConselhoIntent();closeHorarios();avalia.close();clearAvaliaIntent();resetNotifications();document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');window.scrollTo({top:0,behavior:'smooth'});}
 Object.assign(window,{showAppHome,showAppModules,showAppSection,showAdminPanel,showPublicSite,openAppModule});
 window.addEventListener('hashchange',()=>{if(auth.currentUser&&currentProfile?.status==='aprovado')renderDashboard(auth.currentUser,currentProfile)});
 onAuthStateChanged(auth,async user=>{
@@ -2179,7 +2198,7 @@ onAuthStateChanged(auth,async user=>{
  if(user&&authOperation&&currentProfileUid===user.uid)return;
  closeHorarios();clearAccessContext();
  document.getElementById('app-dashboard').classList.remove('active');document.body.classList.remove('app-dashboard-open');document.documentElement.classList.remove('app-dashboard-open');
- if(!user){if((pendingHorarios||pendingAvalia||pendingConselho||pendingProfessor)&&!authOperation)openModal('login');return;}
+ if(!user){if((pendingHorarios||pendingAvalia||pendingConselho||pendingProfessor||pendingRegistro)&&!authOperation)openModal('login');return;}
  if(authOperation)return;
  try{const snap=await getDoc(doc(db,'users',user.uid));if(epoch!==authEpoch||auth.currentUser?.uid!==user.uid||authOperation)return;renderAccount(user,setProfile(user,snap.exists()?snap.data():null));}
  catch(error){console.error(error);toast('Não foi possível carregar seu perfil. Atualize a página.');}
@@ -2188,6 +2207,8 @@ onAuthStateChanged(auth,async user=>{
 </script>
 <script>
 const services={
+ registro:{title:"Registro Acadêmico",tag:"Gestão acadêmica",desc:"Estrutura acadêmica, diários, matrículas e histórico escolar.",features:["Cursos e matrizes","Matrículas e frequências","Resultados e documentos"]},
+ financeiro:{title:"Gestão Financeira",tag:"Gestão financeira",desc:"Ambiente planejado para instituições privadas e cursos livres.",features:["Mensalidades","Contratos e cobranças","Controle financeiro"]},
  professor:{title:"Professor Digital",tag:"Planejamento e prática docente",desc:"Um espaço de trabalho para organizar a rotina pedagógica e criar experiências de aprendizagem.",features:["Planejamento de aulas e sequências didáticas","Organização de turmas e conteúdos","Criação de atividades e materiais","Registro de projetos e acompanhamento","Compartilhamento de práticas com outros educadores"]},
  ia:{title:"IA Educacional",tag:"Assistência inteligente",desc:"Assistentes de inteligência artificial voltados ao apoio pedagógico, com uso responsável e supervisão humana.",features:["Assistente para planejamento de aulas","Explicação de conceitos em diferentes níveis","Adaptação de atividades e textos","Geração de questões e roteiros","Sugestões de estratégias inclusivas","Apoio à produção de materiais"]},
  biblioteca:{title:"Biblioteca Digital",tag:"Acervo e compartilhamento",desc:"Um acervo colaborativo para localizar, organizar e compartilhar conhecimento.",features:["Livros, apostilas e materiais didáticos","Planos de aula e sequências","Artigos, pesquisas e referências","Vídeos e recursos multimídia","Publicação e curadoria de materiais"]},
@@ -2199,7 +2220,7 @@ const services={
  marketplace:{title:"Marketplace Educacional",tag:"Produtos e serviços",desc:"Uma vitrine para encontrar e oferecer soluções úteis para ensinar e aprender.",features:["Materiais didáticos digitais","Cursos e formações independentes","Serviços profissionais especializados","Ferramentas e recursos para instituições","Perfis de produtores e catálogo de ofertas"]},
  comunidade:{title:"Comunidade SABERIA",tag:"Pessoas e ideias conectadas",desc:"Um ambiente de colaboração para compartilhar experiências e desenvolver iniciativas.",features:["Grupos por tema e área de interesse","Publicações e troca de experiências","Divulgação de eventos e projetos","Conexão entre profissionais e instituições","Oportunidades de parceria"]}
 };
-function openService(id){if(id==='professor'&&window.openProfessorEntry){window.openProfessorEntry();return;}if(id==='avalia'&&window.openAvaliaEntry){window.openAvaliaEntry();return;}const s=services[id];document.getElementById('modal-content').innerHTML=`<div class="kicker">${s.tag}</div><h2 id="modal-title">${s.title}</h2><p>${s.desc}</p><h3 style="font-size:1rem;margin-top:20px">O que este ambiente contempla</h3><ul>${s.features.map(x=>`<li>${x}</li>`).join('')}</ul><div class="notice">Este é o catálogo inicial da plataforma. Os serviços estão apresentados como proposta funcional de produto; integrações, contas e recursos online serão ativados nas próximas etapas de desenvolvimento.</div><button class="btn btn-primary" onclick="closeModal();openModal('cadastro')">Tenho interesse →</button>`;showModal()}
+function openService(id){if(id==='registro'&&window.openRegistroEntry){window.openRegistroEntry();return;}if(id==='professor'&&window.openProfessorEntry){window.openProfessorEntry();return;}if(id==='avalia'&&window.openAvaliaEntry){window.openAvaliaEntry();return;}const s=services[id];document.getElementById('modal-content').innerHTML=`<div class="kicker">${s.tag}</div><h2 id="modal-title">${s.title}</h2><p>${s.desc}</p><h3 style="font-size:1rem;margin-top:20px">O que este ambiente contempla</h3><ul>${s.features.map(x=>`<li>${x}</li>`).join('')}</ul><div class="notice">Este é o catálogo inicial da plataforma. Os serviços estão apresentados como proposta funcional de produto; integrações, contas e recursos online serão ativados nas próximas etapas de desenvolvimento.</div><button class="btn btn-primary" onclick="closeModal();openModal('cadastro')">Tenho interesse →</button>`;showModal()}
 function openModal(type){
  const c=document.getElementById('modal-content');
  if(type==='login')c.innerHTML=`<div class="kicker">Bem-vindo de volta</div><h2 id="modal-title">Entrar na SABERIA</h2><p>Acesse sua área de aprendizagem e colaboração.</p><form onsubmit="firebaseLogin(event)"><div class="field"><label for="login-email">E-mail</label><input id="login-email" type="email" autocomplete="username" required placeholder="seuemail@exemplo.com"></div><div class="field"><label for="login-pass">Senha</label><input id="login-pass" type="password" autocomplete="current-password" required placeholder="Sua senha"></div><button class="btn btn-primary" type="submit">Entrar</button></form><button class="btn btn-outline" style="width:100%;margin-top:10px" onclick="firebaseGoogleLogin()">Continuar com Google</button><button class="btn btn-soft" style="width:100%;margin-top:10px" onclick="firebaseResetPassword()">Esqueci minha senha</button><p id="auth-feedback" class="notice" role="status">Acesso protegido pelo Firebase.</p>`;

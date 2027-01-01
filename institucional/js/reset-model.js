@@ -1,6 +1,6 @@
 // Versioned inventory of all currently installed SABERIA namespaces.
 export const VERSION='1.0',MAX_DOCUMENTS=10000,MAX_BACKUP_BYTES=64*1024*1024;
-export const labels={horarios:'Saberia Horários',avalia:'Avalia+',conselho:'Conselho de Classe',professor:'Professor Digital',estudantes:'Cadastros acadêmicos de estudantes',vinculos:'Vínculos e índices de acesso',convites:'Convites institucionais',identidade:'Logo institucional',email:'Mensagens na fila dos convites'};
+export const labels={horarios:'Saberia Horários',avalia:'Avalia+',conselho:'Conselho de Classe',professor:'Professor Digital',estudantes:'Registro Acadêmico e cadastros de estudantes',vinculos:'Vínculos e índices de acesso',convites:'Convites institucionais',identidade:'Logo institucional',email:'Mensagens na fila dos convites'};
 const leaf={};
 const rev={revisions:leaf};
 const meeting={revisions:leaf,members:rev,students:rev,feedback:rev,academics:rev,cases:rev,motions:{...rev,votes:leaf},decisions:rev,documents:{...rev,confirmations:leaf},actions:rev};
@@ -11,9 +11,10 @@ export const roots={
  institution_students:{students:leaf,accounts:leaf},
  avalia_institutions:{teacher_proofs:{checks:leaf},evaluations:leaf,questions:leaf,exams:{locks:leaf,card_assignments:leaf,corrections:rev,interventions:leaf},roster_grants:{periods:{classes:leaf}},student_codes:leaf,student_code_index:leaf},
  conselho_institutions:{settings:rev,types:rev,periods:rev,roles:rev,criteria:rev,templates:rev,meetings:meeting},
+ registro_academico:{roles:leaf,catalog:rev,targets:{grants:leaf,records:rev},portals:{periods:{enrollment:leaf,items:leaf}}},
  professor_digital:{owners:{entries:rev,roster_grants:{classes:leaf}},shared:leaf}
 };
-const categories={institution_schedules:'horarios',institution_schedule_publications:'horarios',institution_schedule_periods:'horarios',institution_students:'estudantes',avalia_institutions:'avalia',conselho_institutions:'conselho',professor_digital:'professor',schedule_change_requests:'horarios',schedule_shared_views:'horarios',institution_branding:'identidade',institution_memberships:'vinculos',institution_schedule_access:'vinculos',institution_invitations:'convites',mail:'email'};
+const categories={registro_academico:'estudantes',institution_schedules:'horarios',institution_schedule_publications:'horarios',institution_schedule_periods:'horarios',institution_students:'estudantes',avalia_institutions:'avalia',conselho_institutions:'conselho',professor_digital:'professor',schedule_change_requests:'horarios',schedule_shared_views:'horarios',institution_branding:'identidade',institution_memberships:'vinculos',institution_schedule_access:'vinculos',institution_invitations:'convites',mail:'email'};
 export const flatPartial=['schedule_change_requests','schedule_shared_views'];
 export const flatFull=['institution_memberships','institution_schedule_access','institution_invitations'];
 export const safeId=v=>typeof v==='string'&&v.length>0&&v.length<=1500&&!v.includes('/')&&v!=='.'&&v!=='..';

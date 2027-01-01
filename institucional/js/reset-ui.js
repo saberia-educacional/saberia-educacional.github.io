@@ -1,5 +1,5 @@
-import {createResetStore} from './reset-store.js?v=1.0.3';
-import {labels,MAX_BACKUP_BYTES,backup,encodeBackup,decodeBackup,sha256,confirmation} from './reset-model.js?v=1.0.3';
+import {createResetStore} from './reset-store.js?v=1.1-ra';
+import {labels,MAX_BACKUP_BYTES,backup,encodeBackup,decodeBackup,sha256,confirmation} from './reset-model.js?v=1.1-ra';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number=n=>Number(n||0).toLocaleString('pt-BR');
 const date=v=>{try{return v?.toDate?.().toLocaleString('pt-BR')||'—'}catch{return '—'}};
