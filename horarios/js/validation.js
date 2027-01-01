@@ -1,8 +1,41 @@
 import { hardIssues, inspectCurriculum, lessonKey, shiftName, slotShift } from "./planner.js?v=23.2";
+// Apenas enriquece mensagens produzidas pelo validador; não modifica
+// o motor, as restrições ou os dados da grade.
+const label=(rows,id,fallback)=>rows.find(x=>x.id===id)?.name||fallback+(id?" ("+id+")":"");
+function lessonContext(s,l){
+ const slot=s.slots[l.slot],day=s.days[l.day]||"Dia não localizado";
+ const period=slot?(slot.name||"Período")+(slot.start&&slot.end?" ("+slot.start+"–"+slot.end+")":""):"Período não localizado";
+ let result="Turma: "+label(s.classes,l.classId,"Turma não localizada")
+   +" | Disciplina: "+label(s.subjects,l.subjectId,"Disciplina não localizada")
+   +" | Professor: "+label(s.teachers,l.teacherId,"Professor não localizado")
+   +" | "+day+" — "+period;
+ if(l.spaceId)result+=" | Espaço: "+label(s.spaces||[],l.spaceId,"Espaço não localizado");
+ return result;
+}
+function detailIssue(s,rows,issue,byId){
+ const found=issue.id==null?(issue.message==="Identificador de aula duplicado ou ausente."?s.lessons.filter(l=>!l.id):[]):byId.get(issue.id)||[];
+ if(!found.length)return issue;
+ const details=found.map(l=>{
+  let detail=lessonContext(s,l);
+  if(issue.message.includes("aula não consta na distribuição curricular com este professor.")){
+   const expected=[...new Set(rows.filter(r=>r.classId===l.classId&&r.subjectId===l.subjectId).map(r=>label(s.teachers,r.teacherId,"Professor não localizado")))];
+   detail+=expected.length?" | Professor previsto na distribuição: "+expected.join(", "):" | Disciplina sem distribuição cadastrada nesta turma.";
+  }
+  if(issue.message.startsWith("Conflito:")&&issue.message.endsWith("possui aulas simultâneas.")){
+   const peers=s.lessons.filter(other=>other!==l&&other.day===l.day&&slotsOverlap(s.slots[other.slot],s.slots[l.slot])
+     &&(other.classId===l.classId||other.teacherId===l.teacherId||l.spaceId&&other.spaceId===l.spaceId));
+   if(peers.length)detail+=" | Aula(s) simultânea(s) relacionada(s): "+peers.map(other=>lessonContext(s,other)).join(" ; ");
+  }
+  return detail;
+ });
+ return {...issue,message:issue.message+" — "+details.join(" ; ")};
+}
 export function validate(s){
  const explicit=Array.isArray(s.curriculum);
  const rows=explicit?s.curriculum:[];
- const issues=hardIssues(s,s.lessons,rows,{requireCurriculum:explicit});
+ const byId=new Map();
+ for(const l of s.lessons){if(l.id){if(!byId.has(l.id))byId.set(l.id,[]);byId.get(l.id).push(l);}}
+ const issues=hardIssues(s,s.lessons,rows,{requireCurriculum:explicit}).map(issue=>detailIssue(s,rows,issue,byId));
  if(!explicit&&s.classes.length&&s.subjects.length)issues.push({id:null,message:"Defina a distribuição por turma em Geração automática para conferir as cargas previstas."});
  if(explicit){
    // Agrupamentos e combinações são exclusivos da geração automática.
@@ -11,7 +44,7 @@ export function validate(s){
    const count=new Map();for(const l of s.lessons){const k=lessonKey(l.classId,l.subjectId,l.teacherId);count.set(k,(count.get(k)||0)+1);}
    for(const r of rows){
      const n=count.get(lessonKey(r.classId,r.subjectId,r.teacherId))||0;
-     if(n<Number(r.workload))issues.push({id:null,message:(s.classes.find(c=>c.id===r.classId)?.name||"Turma")+" — "+(s.subjects.find(c=>c.id===r.subjectId)?.name||"Disciplina")+": "+n+"/"+r.workload+" aulas previstas."});
+     if(n<Number(r.workload))issues.push({id:null,message:(s.classes.find(c=>c.id===r.classId)?.name||"Turma")+" — "+(s.subjects.find(c=>c.id===r.subjectId)?.name||"Disciplina")+": "+n+"/"+r.workload+" aulas previstas. | Professor previsto: "+label(s.teachers,r.teacherId,"Professor não localizado")});
    }
  }
  return issues;
