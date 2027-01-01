@@ -1,5 +1,5 @@
 import {id,key,settings,defaultSettings,catalogData,transition,lessonData,attendanceData,gradeData,calculate,integrationGrades,integralization,date,safeId} from './model.js?v=9.0';
-import {createAcademicStudentsStore} from '../../institucional/js/students-store.js?v=5.3.2';
+import {createAcademicStudentsStore} from '../../institucional/js/students-store.js?v=5.3.3';
 import {contextFrom} from '../../professor/js/model.js?v=1.0';
 import {analyzeBundles,proofCatalog} from '../../avalia/js/analytics-model.js?v=5.4';
 export function createRegistro({auth,db,sdk,approvedSession,preferredInstitution,preferredMode,back,logout,openModule}){
